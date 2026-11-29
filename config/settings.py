@@ -21,6 +21,17 @@ DIRECTORIOS_PROYECTO = [
 
 RUTA_MATRIZ_CRUDA = DATOS_PROCESADOS_DIR / "matriz_acustica_cruda.parquet"
 RUTA_ESCALADOR = MODELOS_DIR / "escalador_acustico.joblib"
+RUTA_ESCALADOR_TIKTOK = MODELOS_DIR / "escalador_tiktok.joblib"
+RUTA_ESCALADOR_INSTAGRAM = MODELOS_DIR / "escalador_instagram.joblib"
+RUTA_ESCALADOR_YOUTUBE = MODELOS_DIR / "escalador_youtube.joblib"
+RUTA_ESCALADOR_PISTAS = MODELOS_DIR / "escalador_pistas.joblib"
+RUTA_VECTORIZADOR_TEXTO_TIKTOK = MODELOS_DIR / "vectorizador_texto_tiktok.joblib"
+RUTA_VECTORIZADOR_TEXTO_INSTAGRAM = MODELOS_DIR / "vectorizador_texto_instagram.joblib"
+RUTA_VECTORIZADOR_TEXTO_YOUTUBE = MODELOS_DIR / "vectorizador_texto_youtube.joblib"
+RUTA_ESCALADOR_TEXTO_TIKTOK = MODELOS_DIR / "escalador_texto_tiktok.joblib"
+RUTA_ESCALADOR_TEXTO_INSTAGRAM = MODELOS_DIR / "escalador_texto_instagram.joblib"
+RUTA_ESCALADOR_TEXTO_YOUTUBE = MODELOS_DIR / "escalador_texto_youtube.joblib"
+RUTA_REPORTE_TEXTO_NLP = MODELOS_DIR / "reporte_limpieza_texto_nlp.json"
 RUTA_MODELO_MLP = MODELOS_DIR / "modelo_mlp_final.joblib"
 RUTA_MODELO_XGBOOST = MODELOS_DIR / "modelo_xgboost_final.joblib"
 RUTA_REPORTE_MODELOS = MODELOS_DIR / "reporte_comparativo_modelos.json"
@@ -41,6 +52,9 @@ PROPORCION_TRAIN = 0.70
 PROPORCION_VAL = 0.15
 PROPORCION_TEST = 0.15
 BINS_ESTRATIFICACION = 5
+MAX_FEATURES_TFIDF = 3000
+MIN_DF_TFIDF = 5
+N_COMPONENTES_SVD_TEXTO = 15
 
 COLUMNAS_SOCIALES = ["views", "likes", "comments", "shares"]
 COLUMNA_TARGET = "engagement_rate"

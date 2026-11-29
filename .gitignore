@@ -3,6 +3,7 @@
 venv/
 env/
 __pycache__/
+*.pyc
 *.py[cod]
 *$py.class
 *.egg-info/
@@ -14,10 +15,12 @@ dist/
 .antigravity/
 
 # Datos pesados y audios descargados (NO subir a Git)
+datos/crudos/
 datos/crudos/*
 !datos/crudos/.gitkeep
 datos/medios/*
 !datos/medios/.gitkeep
+datos/procesados/*.csv
 datos/procesados/*
 !datos/procesados/.gitkeep
 
@@ -25,11 +28,15 @@ datos/procesados/*
 modelos_guardados/*.joblib
 modelos_guardados/*.pkl
 !modelos_guardados/.gitkeep
+*.pkl
+*.pt
+*.bin
 logs/
 logs/*.log
 !logs/.gitkeep
 *.log
 .env
+.env.*
 .DS_Store
 Thumbs.db
 

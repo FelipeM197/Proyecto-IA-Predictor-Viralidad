@@ -1,0 +1,140 @@
+{
+  "fecha_referencia": "2026-11-01",
+  "umbral_correlacion": 0.95,
+  "por_red": {
+    "TIKTOK": {
+      "filas_brutas": 32160,
+      "filas_post_filtros": 29383,
+      "outliers_anulados_iqr": 17450,
+      "colineales_eliminadas": [],
+      "particiones_70_15_15": {
+        "train": 20568,
+        "val": 4407,
+        "test": 4408
+      },
+      "ruta_vectorizador": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\vectorizador_texto_tiktok.joblib",
+      "ruta_escalador": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\escalador_texto_tiktok.joblib",
+      "filas_limpias": 29383,
+      "columnas_finales": 41,
+      "distribucion_train_clf_antes": {
+        "0": 6884,
+        "1": 6820,
+        "2": 6864
+      },
+      "distribucion_train_clf_despues": {
+        "0": 5851,
+        "1": 5851,
+        "2": 5851
+      },
+      "filas_train_clf_balanceado": 17553,
+      "filas_train_reg_smoter": 18507,
+      "rutas": [
+        "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\datos\\procesados\\tiktok_texto_limpio.csv",
+        "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\datos\\procesados\\tiktok_texto_balanceado_clasificacion.csv",
+        "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\datos\\procesados\\tiktok_texto_balanceado_regresion.csv"
+      ]
+    },
+    "INSTAGRAM": {
+      "filas_brutas": 35088,
+      "filas_post_filtros": 35088,
+      "outliers_anulados_iqr": 18340,
+      "colineales_eliminadas": [],
+      "particiones_70_15_15": {
+        "train": 24561,
+        "val": 5263,
+        "test": 5264
+      },
+      "ruta_vectorizador": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\vectorizador_texto_instagram.joblib",
+      "ruta_escalador": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\escalador_texto_instagram.joblib",
+      "filas_limpias": 35088,
+      "columnas_finales": 54,
+      "distribucion_train_clf_antes": {
+        "0": 8232,
+        "1": 8136,
+        "2": 8193
+      },
+      "distribucion_train_clf_despues": {
+        "0": 6997,
+        "1": 6997,
+        "2": 6997
+      },
+      "filas_train_clf_balanceado": 20991,
+      "filas_train_reg_smoter": 22089,
+      "rutas": [
+        "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\datos\\procesados\\instagram_texto_limpio.csv",
+        "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\datos\\procesados\\instagram_texto_balanceado_clasificacion.csv",
+        "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\datos\\procesados\\instagram_texto_balanceado_regresion.csv"
+      ]
+    },
+    "YOUTUBE": {
+      "filas_brutas": 161197,
+      "filas_post_filtros": 61945,
+      "outliers_anulados_iqr": 31928,
+      "colineales_eliminadas": [],
+      "particiones_70_15_15": {
+        "train": 43361,
+        "val": 9292,
+        "test": 9292
+      },
+      "ruta_vectorizador": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\vectorizador_texto_youtube.joblib",
+      "ruta_escalador": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\escalador_texto_youtube.joblib",
+      "filas_limpias": 61945,
+      "columnas_finales": 41,
+      "distribucion_train_clf_antes": {
+        "0": 14409,
+        "1": 14482,
+        "2": 14470
+      },
+      "distribucion_train_clf_despues": {
+        "0": 12309,
+        "1": 12309,
+        "2": 12309
+      },
+      "filas_train_clf_balanceado": 36927,
+      "filas_train_reg_smoter": 39024,
+      "rutas": [
+        "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\datos\\procesados\\youtube_texto_limpio.csv",
+        "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\datos\\procesados\\youtube_texto_balanceado_clasificacion.csv",
+        "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\datos\\procesados\\youtube_texto_balanceado_regresion.csv"
+      ]
+    }
+  },
+  "multired_texto": {
+    "conteo_por_plataforma_1_1_1": {
+      "TIKTOK": 10000,
+      "INSTAGRAM": 10000,
+      "YOUTUBE": 10000
+    },
+    "colineales_eliminadas": [
+      [
+        "plat_TIKTOK",
+        "antiguedad_meses",
+        0.965735
+      ]
+    ],
+    "particiones_70_15_15": {
+      "train": 21000,
+      "val": 4500,
+      "test": 4500
+    },
+    "filas_limpias": 30000,
+    "columnas_finales": 43,
+    "distribucion_train_clf_antes": {
+      "0": 6967,
+      "1": 7028,
+      "2": 7005
+    },
+    "distribucion_train_clf_despues": {
+      "0": 5973,
+      "1": 5973,
+      "2": 5973
+    },
+    "filas_train_clf_balanceado": 17919,
+    "filas_train_reg_smoter": 18900,
+    "rutas": [
+      "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\datos\\procesados\\multired_texto_limpio.csv",
+      "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\datos\\procesados\\multired_texto_balanceado_clasificacion.csv",
+      "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\datos\\procesados\\multired_texto_balanceado_regresion.csv"
+    ]
+  }
+}

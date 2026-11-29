@@ -1,220 +1,282 @@
-# Predictor de Engagement Acústico con IA
+# Predictor de Engagement Acustico y Viralidad en Redes Sociales con IA
 
-Sistema de predicción de alcance e interacción (*engagement*) para publicaciones en redes sociales a partir de señales de **audio y música**. El proyecto combina extracción matemática de señales acústicas mediante Procesamiento Digital de Señales (`librosa`), modelos propios de Machine Learning (`XGBoost`, `Random Forest`, `MLP`) y un agente de lenguaje local (`Ollama`) que traduce las métricas predichas en recomendaciones concretas de edición de sonido antes de publicar.
+Sistema de prediccion de alcance e interaccion (*engagement*) para publicaciones en redes sociales y pistas musicales a partir de caracteristicas tabulares pre-publicacion y senales acusticas. El proyecto combina extraccion matematica de senales mediante Procesamiento Digital de Senales (`librosa`), una arquitectura tabular pura de 4 modelos independientes (cero procesamiento de texto libre y cero variables derivadas de texto), modelos propios de Machine Learning (`XGBoost`, `Random Forest`, `MLP`), explicabilidad aditiva (`SHAP`) y un agente de lenguaje local (`Ollama`) que traduce las metricas predichas en recomendaciones operativas antes de publicar.
 
 ---
 
-## 1. Propósito y Enfoque Técnico
+## 1. Proposito y Arquitectura Tabular Pura de 4 Modelos Independientes
 
-Entrenar una red neuronal profunda de extremo a extremo con audio crudo requiere miles de horas de cómputo y millones de muestras. Este proyecto resuelve el problema mediante **fusión tabular de características acústicas** (*Feature-Level Tabular Fusion*): el audio pasa por extractores matemáticos especializados que resumen la señal en variables numéricas interpretables (tempo, silencios iniciales, brillo espectral, energía RMS y coeficientes MFCC).
+Entrenar un unico modelo monolitico sobre multiples plataformas introduce sesgos de escala, diferencias de algoritmo de recomendacion y esquemas de metadatos incompatibles. Asimismo, utilizar procesamiento de texto libre o variables derivadas de texto contamina el modelo con señales linguisticas coyunturales ajenas al comportamiento estructural y acustico del contenido.
 
-Con esta matriz unificada, el modelo estima la tasa de interacción esperada:
+Este proyecto resuelve el problema mediante una **arquitectura tabular pura de 4 dominios independientes**. El pipeline excluye de forma estricta todo procesamiento de texto libre (`title`, `description`, `caption`, `transcript`, `track_name`), identificadores personales (`video_id`, `post_id`, `author_id`, `user_name`) y cualquier variable derivada de texto (`num_palabras`, `num_hashtags`, `emoji_count`, `question_count`, `tag_*`):
+
+1. **`tiktok_publicaciones`** (31,475 filas limpias sin truncar): Predice la interaccion de videos de TikTok a partir de variables tabulares y acustico-estructurales pre-publicacion (`duracion_sec`, `speaking_rate`, probabilidades emocionales de voz/audio, `follower_count_log`, variables temporales y codificacion One-Hot de `topic` y `ratio`).
+2. **`instagram_publicaciones`** (30,087 filas limpias sin truncar): Modela publicaciones y Reels de Instagram empleando atributos tabulares propios de la red (`duracion_sec`, `antiguedad_meses`, `hora_publicacion` y codificacion One-Hot de `content_category`, `media_type`, `traffic_source`, `account_type` y `day_of_week`).
+3. **`youtube_publicaciones`** (61,948 filas limpias sin truncar): Estima el rendimiento en YouTube combinando metadatos estructurales y temporales (`duracion_sec`, `comments_disabled`, `ratings_disabled`, `antiguedad_meses`, `hora_publicacion`, `dias_hasta_tendencia` y categorias One-Hot).
+4. **`tiktok_pistas`** (3,560 filas limpias): Evalua el potencial viral de pistas musicales y audio (`popularity_log` y `nivel_viralidad`) a partir de descriptores acusticos y musicales (`duration`, `danceability`, `energy`, `loudness`, `speechiness`, `acousticness`, `instrumentalness`, `liveness`, `valence`, `tempo`, `key`, `mode`, `antiguedad_meses`, generos y etiquetas de lista de reproduccion).
+
+Adicionalmente, el pipeline construye un conjunto transversal homologado (`multired_generalizado_limpio.csv`) con 30,000 filas limpias en proporcion 1:1:1 (10,000 TikTok + 10,000 Instagram + 10,000 YouTube) para analisis comparativo inter-plataforma.
+
+Para los dominios de publicaciones en redes sociales, la tasa de interaccion continua se define como:
 
 $$\text{Engagement Rate} = \frac{\text{Likes} + \text{Comments} + \text{Shares}}{\text{Views}}$$
 
-Una vez calculada la predicción y el impacto de cada variable mediante explicabilidad (`SHAP`), un modelo local ejecutado en `Ollama` (`Llama 3` o `Mistral`) recibe las métricas que penalizaron la puntuación y redacta sugerencias prácticas de edición sonora.
+Con transformacion logaritmica estabilizadora de varianza:
+
+$$y_{\log} = \ln(1 + \text{Engagement Rate})$$
 
 ---
 
-## 2. Arquitectura General del Sistema
+## 2. Flujo General del Sistema
 
 ```mermaid
 flowchart TD
-    subgraph Entrada["1. Entrada de Audio"]
-        URL["Enlace Web (YouTube / TikTok)"]
-        FILE["Archivo de Audio (.mp3 / .wav)"]
+    subgraph Crudos["1. Datos Crudos y Audio"]
+        CSV["Catalogos Tabulares (TikTok, Instagram, YouTube, Pistas)"]
+        AUD["Entrada de Audio (.mp3 / .wav / Enlace yt-dlp)"]
     end
 
-    subgraph Ingesta["2. Ingesta y Validación"]
-        YTDL["yt-dlp (Descarga con timeout y captura de errores 404)"]
-        VAL["Validador de Integridad (>0 KB, formato de audio)"]
+    subgraph Preproc["2. Pipeline Tabular de 10 Secciones"]
+        S1["Secciones 1-3: Filtro views >= 100, purga de IDs/texto/derivadas y casteo numerico"]
+        S2["Secciones 4-6: Reglas de dominio, anulacion IQR (Tukey), imputacion y filtro |r| >= 0.95"]
+        S3["Secciones 7-8: Ingenieria temporal, One-Hot Encoding y particion 70/15/15 con Z-Score en train"]
+        S4["Secciones 9-10: Separacion sin Target Leakage y balanceo SMOTE / SMOTER en train"]
     end
 
-    subgraph DSP["3. Extracción Acústica (Librosa)"]
+    subgraph DSP["3. Extraccion Acustica (Librosa)"]
         PRE["Preprocesador de Onda (Mono, 22050 Hz, 30s max)"]
-        RIT["Extractor de Ritmo (BPM, fuerza de pulso)"]
-        ENE["Extractor de Energía (RMS, silencio inicial, rango dinámico)"]
-        ESP["Extractor Espectral (Centroide, rolloff, cruces por cero)"]
-        MFC["Extractor Tímbrico (MFCCs 1-13, Chroma)"]
+        FEAT["28 Descriptores Acusticos (BPM, RMS, Silencio, Espectro, MFCC 1-13, Chroma)"]
     end
 
-    subgraph Modelos["4. Inferencia Predictiva Propia"]
-        ESC["Escalador Numérico (StandardScaler)"]
-        XGB["Modelo Predictor Propio (XGBoost / MLP)"]
-        SHAP["Explicabilidad SHAP (¿Qué suma y qué resta?)"]
+    subgraph Modelos["4. Inferencia y Explicabilidad"]
+        ESC["Escaladores Independientes por Dominio (.joblib)"]
+        EST["Modelos Tabulares (Ridge, ElasticNet, Random Forest, XGBoost, MLP)"]
+        SHAP["Explicabilidad Exacta (SHAP TreeExplainer)"]
     end
 
-    subgraph Agente["5. Agente Asesor y UI"]
-        LLM["Agente Local (Ollama - Llama 3)"]
+    subgraph Salida["5. Asesor Local e Interfaz"]
+        LLM["Agente Local (Ollama - Llama 3.2)"]
         UI["Dashboard Interactivo en Streamlit"]
     end
 
-    URL --> YTDL --> VAL
-    FILE --> VAL
-    VAL --> PRE
-    PRE --> RIT & ENE & ESP & MFC
-    RIT & ENE & ESP & MFC --> ESC --> XGB
-    XGB --> SHAP --> LLM
-    XGB --> UI
-    LLM --> UI
+    CSV --> S1 --> S2 --> S3 --> S4 --> ESC
+    AUD --> PRE --> FEAT --> ESC
+    ESC --> EST --> SHAP --> LLM --> UI
+    EST --> UI
 ```
 
 ---
 
-## 3. Principio de Parametrización Absoluta (Zero-Hardcoding)
+## 3. Pipeline de Preprocesamiento de 10 Secciones y Mitigacion de Sesgos
 
-Para garantizar máxima flexibilidad y facilidad de modificación durante el desarrollo y la sustentación ante evaluadores, **ningún archivo de código fuente contiene números mágicos ni rutas fijas escritas a mano**.
+El modulo [`src/preprocesamiento/limpieza_integral_10_secciones.py`](file:///c:/Users/usuario/Desktop/EPN/Semestres/QuintoSemestre/IA/Proyecto_IA/src/preprocesamiento/limpieza_integral_10_secciones.py) ejecuta la limpieza estadistica determinista sobre los 4 dominios conservando la totalidad de los registros validos por plataforma.
 
-* Toda constante física, matemática, temporal y de modelado reside exclusivamente en:
-  * [`config/settings.py`](config/settings.py) (Parámetros globales del sistema).
-  * `.env` (Variables locales del entorno, excluido del control de versiones en `.gitignore`).
-* **Beneficio directo:** Si un evaluador solicita cambiar la duración analizada de 30 a 15 segundos o modificar la frecuencia de muestreo de $22,050 \text{ Hz}$ a $44,100 \text{ Hz}$, se cambia **una única línea** en `settings.py` y todo el pipeline (extractores, escaladores y modelos) se adapta de inmediato.
+### Las 10 Secciones del Pipeline Tabular
+
+1. **Deduplicacion y filtrado de denominador pequeno**: Eliminacion de registros duplicados por clave primaria (`video_id`, `post_id`, `track_id`) y descarte estricto de publicaciones con `views < 100` (`MIN_VIEWS = 100`).
+2. **Eliminacion de identificadores, texto libre y variables derivadas de texto**: Purga total de columnas de identidad personal, URLs, campos de texto no estructurado y contadores o banderas derivadas de texto (`num_palabras`, `num_hashtags`, `emoji_count`, `question_count`, `tag_*`).
+3. **Limpieza sintactica y casteo numerico**: Normalizacion de cadenas categoricas y conversion de sufijos de magnitud (`K`, `M`, `B`) a coma flotante (`float64`).
+4. **Anulacion de atipicos por dominio y criterio de Tukey**: Invalidacion a `NaN` de valores fisicamente imposibles (por ejemplo, `tempo` fuera de `[30, 240]` BPM o proporciones fuera de `[0, 1]`) seguida de anulacion por rango intercuartilico (`FACTOR_IQR = 1.5`) antes de imputar, evitando distorsionar los estadisticos centrales.
+5. **Imputacion libre de valores extremos**: Reemplazo de valores faltantes mediante la mediana en atributos continuos y la moda en atributos categoricos.
+6. **Filtro de multicolinealidad**: Descarte automatico de variables predictoras con correlacion lineal de Pearson $|r| \ge 0.95$.
+7. **Ingenieria de variables temporales**: Transformacion de marcas de tiempo crudas en `antiguedad_meses`, `hora_publicacion` y `dias_hasta_tendencia`, descartando las fechas originales.
+8. **Codificacion categorica, particion estratificada 70/15/15 y estandarizacion Z-Score**: Expansion One-Hot de variables nominales, division estratificada en `train` (70 %), `val` (15 %) y `test` (15 %) mediante cuantiles del objetivo continuo, y ajuste de `StandardScaler` exclusivamente sobre `train`.
+9. **Separacion de caracteristicas sin fuga del objetivo**: Remocion estricta en la matriz $X$ de toda metrica post-publicacion (`views`, `likes`, `comments`, `shares`, `saves`, `impressions`, `reach`, `dislikes`, `followers_gained`).
+10. **Balanceo exclusivo sobre entrenamiento**: Equilibrado de clases de viralidad (`nivel_viralidad` en terciles `0`, `1`, `2`) mediante submuestreo e interpolacion `SMOTE` por vecinos mas cercanos para clasificacion, y `SMOTER` sobre cuantiles de la cola viral para regresion continua, dejando intactas las particiones `val` y `test`.
+
+### Mitigacion de los 5 Sesgos Estadisticos
+
+* **Sesgo de denominador pequeno**: Publicaciones con pocas vistas inflan artificialmente el ratio de interaccion (por ejemplo, 2 vistas y 2 likes producen un ratio de `1.0`). Se mitiga exigiendo `views >= 100` en la Seccion 1.
+* **Sesgo de asimetria y cola pesada del objetivo**: Las metricas de viralidad presentan asimetria positiva extrema. Se aplica la transformacion $\ln(1 + y)$ sobre `engagement_rate` y `popularity`, ademas de estratificacion por terciles intra-red.
+* **Sesgo de fama o tamano de cuenta**: El numero bruto de seguidores domina linealmente las interacciones absolutas. Se controla aplicando `follower_count_log = ln(1 + follower_count)` y prediciendo tasas relativas de interaccion en lugar de conteos brutos.
+* **Sesgo de hegemonia de plataforma**: La diferencia de volumen muestral y de tasa base de interaccion entre redes se corrige entrenando modelos independientes sobre el volumen completo de cada red social y, para comparacion inter-plataforma, generando un conjunto multired equilibrado 1:1:1 (10,000 registros por red) con objetivo estandarizado `target_zscore_plataforma`.
+* **Sesgo de fuga de informacion (*Data Leakage* y *Target Leakage*)**: Se erradica excluyendo todas las metricas post-publicacion de la matriz predictora $X$, ajustando el escalador Z-Score (`StandardScaler`) unicamente con la media y desviacion estandar de `train` (`ddof=0`), y aplicando el sobremuestreo sintetico (`SMOTE` / `SMOTER`) solo dentro de `train`.
+
+### Pipeline Paralelo de Texto Libre y Vectorizacion NLP (10 Secciones)
+
+De forma paralela y aislada respecto al flujo tabular puro, [`src/preprocesamiento/limpieza_texto_10_secciones.py`](file:///c:/Users/usuario/Desktop/EPN/Semestres/QuintoSemestre/IA/Proyecto_IA/src/preprocesamiento/limpieza_texto_10_secciones.py) procesa campos de texto libre (`title`, `description`, `caption`, `tags`, `hashtags`) para evaluar senales linguisticas en `TikTok`, `Instagram`, `YouTube` y el conjunto homologado `multired_texto` sin contaminar los modelos tabulares:
+
+1. **Deduplicacion y filtro de vistas**: Descarta duplicados y registros con `views < 100` (`MIN_VIEWS = 100`), mitigando el sesgo de denominador pequeno.
+2. **Extraccion de 14 variables lexicas previas a la limpieza**: Antes de normalizar o eliminar tokens, calcula `num_caracteres`, `num_palabras`, `longitud_media_palabra`, `densidad_lexica`, `num_hashtags`, `num_menciones`, `num_emojis`, `num_signos_pregunta`, `num_signos_exclamacion`, `num_digitos`, `ratio_mayusculas`, `tiene_url_texto`, `tiene_cta_texto` y `puntaje_sentimiento_lexico`.
+3. **Normalizacion textual y stopwords bilingues**: Limpia URLs, menciones, caracteres no alfanumericos y stopwords en espanol e ingles para alimentar el vectorizador.
+4. **Reglas de dominio y atipicos IQR**: Anula valores fuera de rango y atipicos segun `FACTOR_IQR = 1.5` antes de imputar medianas y modas.
+5. **Ingenieria temporal y One-Hot**: Deriva `antiguedad_meses` y `hora_publicacion`, ademas de atributos categoricos en Instagram y banderas de plataforma en `multired_texto`.
+6. **Particion 70/15/15 y vectorizacion `TF-IDF` + `TruncatedSVD` en `train`**: Divide por cuantiles del objetivo (`70/15/15`) y ajusta exclusivamente sobre `train` un `TfidfVectorizer` (`max_features=3000`, `ngram_range=(1, 2)`, `min_df=5`, `sublinear_tf=True`) seguido de `TruncatedSVD` con `15` componentes (`tfidf_svd_01` a `tfidf_svd_15`), evitando fuga de vocabulario y ejes latentes hacia `val` y `test`.
+7. **Poda de colinealidad y Z-Score en `train`**: Elimina variables con $|r| \ge 0.95$ (en `multired_texto` descarta `antiguedad_meses` por correlacion `0.965735` con `plat_TIKTOK`) y ajusta `StandardScaler` solo con `train` sobre las variables lexicas continuas, temporales y componentes SVD.
+8. **Separacion sin fuga del objetivo y balanceo**: Retira todas las metricas post-publicacion de $X$ y balancea unicamente `train` mediante `SMOTE` (terciles `0`, `1`, `2` de `nivel_viralidad`) y `SMOTER` (sobre `engagement_rate_log` por red o `target_zscore_plataforma` en `multired_texto`), controlando los sesgos de asimetria, hegemonia de plataforma y fuga de informacion.
 
 ---
 
-## 4. Componentes del Entorno e Infraestructura Implementada
+## 4. Contratos de Datos Listos para Entrenamiento (`ml-trainer`)
 
-La infraestructura base, los scripts de diagnóstico, el empaquetado editable y los módulos del pipeline ya están implementados y operativos dentro del repositorio:
+El pipeline de preprocesamiento genera contratos de datos verificados por pruebas automatizadas, garantizando cero valores nulos, cero infinitos, cero columnas tipo `object`, cero variables de texto o derivadas de texto, y ausencia de multicolinealidad extrema.
 
-| Archivo | Estado / Tipo | Propósito en el proyecto |
+### Volumenes Reales por Dominio y Particion (70 / 15 / 15)
+
+| Dominio | Filas Limpias Totales | Particion `train` (70 %) | Particion `val` (15 %) | Particion `test` (15 %) | Train Clasificacion (`SMOTE`) | Train Regresion (`SMOTER`) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **TikTok Publicaciones** | `31,475` | `22,032` | `4,721` | `4,722` | `18,732` (`6,244` por clase) | `19,830` |
+| **Instagram Publicaciones** | `30,087` | `21,060` | `4,513` | `4,514` | `17,982` (`5,994` por clase) | `18,954` |
+| **YouTube Publicaciones** | `61,948` | `43,363` | `9,292` | `9,293` | `36,948` (`12,316` por clase) | `39,024` |
+| **TikTok Pistas Acusticas** | `3,560` | `2,492` | `534` | `534` | `2,199` (`733` por clase) | `2,253` |
+| **Multired Generalizado (1:1:1)** | `30,000` | `21,000` | `4,500` | `4,500` | `18,003` (`6,001` por clase) | `18,900` |
+
+### 13 Datasets CSV en `datos/procesados/`
+
+| Archivo en `datos/procesados/` | Dominio | Filas | Contenido y Contrato para `ml-trainer` |
+| :--- | :--- | :---: | :--- |
+| `tiktok_publicaciones_limpio.csv` | TikTok (Posts) | `31,475` | Maestro particionado (`22,032` train / `4,721` val / `4,722` test) escalado con `escalador_tiktok.joblib`. |
+| `tiktok_publicaciones_balanceado_clasificacion.csv` | TikTok (Posts) | `18,732` | Matriz $X_{\text{train}}$ tabular pura + `nivel_viralidad` (`6,244` muestras en cada clase `0`, `1`, `2`). |
+| `tiktok_publicaciones_balanceado_regresion.csv` | TikTok (Posts) | `19,830` | Matriz $X_{\text{train}}$ tabular pura + objetivo continuo `engagement_rate_log` balanceado con `SMOTER`. |
+| `instagram_publicaciones_limpio.csv` | Instagram (Posts) | `30,087` | Maestro particionado (`21,060` train / `4,513` val / `4,514` test) escalado con `escalador_instagram.joblib`. |
+| `instagram_publicaciones_balanceado_clasificacion.csv` | Instagram (Posts) | `17,982` | Matriz $X_{\text{train}}$ tabular pura + `nivel_viralidad` (`5,994` muestras en cada clase `0`, `1`, `2`). |
+| `instagram_publicaciones_balanceado_regresion.csv` | Instagram (Posts) | `18,954` | Matriz $X_{\text{train}}$ tabular pura + objetivo continuo `engagement_rate_log` balanceado con `SMOTER`. |
+| `youtube_publicaciones_limpio.csv` | YouTube (Posts) | `61,948` | Maestro particionado (`43,363` train / `9,292` val / `9,293` test) escalado con `escalador_youtube.joblib`. |
+| `youtube_publicaciones_balanceado_clasificacion.csv` | YouTube (Posts) | `36,948` | Matriz $X_{\text{train}}$ tabular pura + `nivel_viralidad` (`12,316` muestras en cada clase `0`, `1`, `2`). |
+| `youtube_publicaciones_balanceado_regresion.csv` | YouTube (Posts) | `39,024` | Matriz $X_{\text{train}}$ tabular pura + objetivo continuo `engagement_rate_log` balanceado con `SMOTER`. |
+| `tiktok_pistas_limpio.csv` | TikTok (Pistas) | `3,560` | Maestro particionado (`2,492` train / `534` val / `534` test) escalado con `escalador_pistas.joblib`. |
+| `tiktok_pistas_balanceado_clasificacion.csv` | TikTok (Pistas) | `2,199` | Matriz acustica $X_{\text{train}}$ + `nivel_viralidad` (`733` muestras en cada clase `0`, `1`, `2`). |
+| `tiktok_pistas_balanceado_regresion.csv` | TikTok (Pistas) | `2,253` | Matriz acustica $X_{\text{train}}$ + objetivo continuo `popularity_log` balanceado con `SMOTER`. |
+| `multired_generalizado_limpio.csv` | Multired 1:1:1 | `30,000` | Maestro homologado (`10,000` por red; `21,000` train / `4,500` val / `4,500` test) con `target_zscore_plataforma`. |
+
+*(Nota: el directorio `datos/procesados/` tambien incluye los subconjuntos derivados `multired_balanceado_clasificacion.csv` con `18,003` filas y `multired_balanceado_regresion.csv` con `18,900` filas).*
+
+### 4 Escaladores Z-Score por Dominio y Artefactos en `modelos_guardados/`
+
+Cada dominio persiste su propio `StandardScaler` ajustado exclusivamente sobre el `70 %` correspondiente a la particion `train`:
+
+* `modelos_guardados/escalador_tiktok.joblib`: Escalador Z-Score ajustado sobre las `22,032` filas de entrenamiento de `tiktok_publicaciones`.
+* `modelos_guardados/escalador_instagram.joblib`: Escalador Z-Score ajustado sobre las `21,060` filas de entrenamiento de `instagram_publicaciones`.
+* `modelos_guardados/escalador_youtube.joblib`: Escalador Z-Score ajustado sobre las `43,363` filas de entrenamiento de `youtube_publicaciones`.
+* `modelos_guardados/escalador_pistas.joblib`: Escalador Z-Score ajustado sobre las `2,492` filas de entrenamiento de `tiktok_pistas`.
+* `modelos_guardados/escalador_acustico.joblib`: Escalador Z-Score de las 28 caracteristicas DSP extraidas con `librosa`.
+* `modelos_guardados/modelo_xgboost_final.joblib` y `modelos_guardados/modelo_mlp_final.joblib`: Estimadores entrenados para inferencia directa.
+* [`modelos_guardados/reporte_comparativo_modelos.json`](file:///c:/Users/usuario/Desktop/EPN/Semestres/QuintoSemestre/IA/Proyecto_IA/modelos_guardados/reporte_comparativo_modelos.json) y [`modelos_guardados/umbrales_virales.json`](file:///c:/Users/usuario/Desktop/EPN/Semestres/QuintoSemestre/IA/Proyecto_IA/modelos_guardados/umbrales_virales.json): Reportes de metricas en prueba (`MAE`, `RMSE`, `R2`) y cuantiles fisicos del segmento viral.
+
+### Pipeline Paralelo de Texto Libre y Vectorizacion NLP (`src/preprocesamiento/limpieza_texto_10_secciones.py`)
+
+El modulo `src/preprocesamiento/limpieza_texto_10_secciones.py` procesa las descripciones y titulos de las publicaciones en un flujo paralelo al tabular. Antes de depurar simbolos, extrae conteos lexicos y estructurales del texto original. Luego ajusta `TF-IDF (3000 n-gramas 1-2, min_df=5, sublinear_tf=True) + TruncatedSVD(15)` unicamente sobre la particion `train` y proyecta `val` y `test` con esa transformacion congelada.
+
+Despues escala las variables numericas mediante `StandardScaler` ajustado en `train`, aplica poda de colinealidad (`|r| >= 0.95`), y equilibra el conjunto de entrenamiento con `Undersampling + SMOTE` en clasificacion y `SMOTER` en regresion. En `multired_texto`, el filtro de colinealidad descarta `antiguedad_meses` al detectar una correlacion de `|r| = 0.965735` con `plat_TIKTOK`.
+
+#### 12 Datasets CSV de Texto Libre (`*_texto_*.csv`) en `datos/procesados/`
+
+| Dominio | Archivo en `datos/procesados/` | Filas | Columnas y Distribucion |
+| :--- | :--- | :---: | :--- |
+| **TikTok (Texto)** | `tiktok_texto_limpio.csv` | `29,383` | `41` cols (`20,568` train / `4,407` val / `4,408` test). |
+| **TikTok (Texto)** | `tiktok_texto_balanceado_clasificacion.csv` | `17,553` | `train` balanceado (`5,851` muestras por clase `0`, `1`, `2`) con `Undersampling + SMOTE`. |
+| **TikTok (Texto)** | `tiktok_texto_balanceado_regresion.csv` | `18,507` | `train` continuo balanceado con `SMOTER`. |
+| **Instagram (Texto)** | `instagram_texto_limpio.csv` | `35,088` | `54` cols (`24,561` train / `5,263` val / `5,264` test). |
+| **Instagram (Texto)** | `instagram_texto_balanceado_clasificacion.csv` | `20,991` | `train` balanceado (`6,997` muestras por clase `0`, `1`, `2`) con `Undersampling + SMOTE`. |
+| **Instagram (Texto)** | `instagram_texto_balanceado_regresion.csv` | `22,089` | `train` continuo balanceado con `SMOTER`. |
+| **YouTube (Texto)** | `youtube_texto_limpio.csv` | `61,945` | `41` cols (`43,361` train / `9,292` val / `9,292` test). |
+| **YouTube (Texto)** | `youtube_texto_balanceado_clasificacion.csv` | `36,927` | `train` balanceado (`12,309` muestras por clase `0`, `1`, `2`) con `Undersampling + SMOTE`. |
+| **YouTube (Texto)** | `youtube_texto_balanceado_regresion.csv` | `39,024` | `train` continuo balanceado con `SMOTER`. |
+| **Multired 1:1:1 (Texto)** | `multired_texto_limpio.csv` | `30,000` | `43` cols (`10,000` por red; `21,000` train / `4,500` val / `4,500` test). |
+| **Multired 1:1:1 (Texto)** | `multired_texto_balanceado_clasificacion.csv` | `17,919` | `train` balanceado (`5,973` muestras por clase `0`, `1`, `2`; descarta `antiguedad_meses`). |
+| **Multired 1:1:1 (Texto)** | `multired_texto_balanceado_regresion.csv` | `18,900` | `train` continuo balanceado con `SMOTER`. |
+
+#### Artefactos NLP en `modelos_guardados/`
+
+Cada dominio persiste su vectorizador y escalador ajustados unicamente en `train`, junto al registro de auditoria:
+
+* Vectorizadores TF-IDF + TruncatedSVD: `modelos_guardados/vectorizador_texto_tiktok.joblib`, `modelos_guardados/vectorizador_texto_instagram.joblib`, `modelos_guardados/vectorizador_texto_youtube.joblib` y `modelos_guardados/vectorizador_texto_multired.joblib`.
+* Escaladores Z-Score: `modelos_guardados/escalador_texto_tiktok.joblib`, `modelos_guardados/escalador_texto_instagram.joblib`, `modelos_guardados/escalador_texto_youtube.joblib` y `modelos_guardados/escalador_texto_multired.joblib`.
+* Reporte de auditoria: `modelos_guardados/reporte_limpieza_texto_nlp.json`.
+
+---
+
+## 5. Parametrizacion Centralizada e Infraestructura
+
+Ningun modulo del proyecto contiene rutas fijas ni hiperparametros escritos en linea. Toda la configuracion reside en [`config/settings.py`](file:///c:/Users/usuario/Desktop/EPN/Semestres/QuintoSemestre/IA/Proyecto_IA/config/settings.py) y en variables de entorno locales (`.env`):
+
+| Archivo | Tipo | Responsabilidad en el repositorio |
 | :--- | :--- | :--- |
-| [`pyproject.toml`](pyproject.toml) | **Base Declarativa** (PEP 517/621) | Configuración de empaquetado editable (`pip install -e .`). Expone `config`, `src` y `app` como paquetes importables. |
-| [`requirements.txt`](requirements.txt) | **Base Declarativa** (Dependencias) | Lista las bibliotecas de Python con versiones fijadas (DSP, ML, SHAP, UI, LLM y pruebas) para reproducibilidad entre equipos. |
-| [`.env.example`](.env.example) | **Base Declarativa** (Plantilla) | Documenta variables configurables (servidor y modelo de Ollama, timeouts de red y duración máxima de audio) sin exponer secretos. |
-| [`config/settings.py`](config/settings.py) | **Implementado** (Configuración) | Centraliza rutas dinámicas (`pathlib.Path`), parámetros STFT (`N_FFT`, `HOP_LENGTH`), hiperparámetros de modelos y semillas aleatorias. |
-| [`config/logging_config.py`](config/logging_config.py) | **Implementado** (Registro) | Centraliza bitácoras estructuradas en consola estándar y archivo rotativo `logs/sistema.log` (límite de 5 MB). |
-| [`scripts/init_dirs.py`](scripts/init_dirs.py) | **Implementado** (Directorios) | Verifica y crea las carpetas de datos crudos, medios, matrices procesadas, modelos y logs con marcadores `.gitkeep`. |
-| [`scripts/check_environment.py`](scripts/check_environment.py) | **Implementado** (Diagnóstico) | Comprueba que Python sea $\ge 3.10$, que `FFmpeg` esté en `PATH` y si el servidor local de `Ollama` responde. |
+| [`pyproject.toml`](file:///c:/Users/usuario/Desktop/EPN/Semestres/QuintoSemestre/IA/Proyecto_IA/pyproject.toml) | Empaquetado (PEP 621) | Configura la instalacion editable (`pip install -e .`) exponiendo `config`, `src` y `app`. |
+| [`requirements.txt`](file:///c:/Users/usuario/Desktop/EPN/Semestres/QuintoSemestre/IA/Proyecto_IA/requirements.txt) | Dependencias | Fija versiones de bibliotecas cientificas, DSP, ML, SHAP, Streamlit, cliente Ollama y `pytest`. |
+| [`config/settings.py`](file:///c:/Users/usuario/Desktop/EPN/Semestres/QuintoSemestre/IA/Proyecto_IA/config/settings.py) | Configuracion | Centraliza rutas (`pathlib.Path`), constantes STFT, umbrales (`MIN_VIEWS`, `FACTOR_IQR`), proporciones `70/15/15` y grillas de modelos. |
+| [`src/preprocesamiento/limpieza_integral_10_secciones.py`](file:///c:/Users/usuario/Desktop/EPN/Semestres/QuintoSemestre/IA/Proyecto_IA/src/preprocesamiento/limpieza_integral_10_secciones.py) | Preprocesamiento | Implementa las 10 secciones de limpieza, mitigacion de los 5 sesgos y exportacion de los CSVs procesados y los 4 escaladores. |
+| [`src/preprocesamiento/limpieza_texto_10_secciones.py`](src/preprocesamiento/limpieza_texto_10_secciones.py) | Preprocesamiento NLP | Extrae rasgos lexicos previos a la limpieza simbolica, ajusta `TF-IDF + TruncatedSVD(15)` y `StandardScaler` en `train`, poda colinealidad y exporta los 12 CSVs de texto y artefactos `.joblib`. |
+| [`src/modelos/evaluador_metricas.py`](file:///c:/Users/usuario/Desktop/EPN/Semestres/QuintoSemestre/IA/Proyecto_IA/src/modelos/evaluador_metricas.py) | Entrenamiento | Entrena `RidgeCV`, `ElasticNetCV`, `RandomForestRegressor`, `XGBRegressor` y `MLPRegressor` evaluando `MAE`, `RMSE` y `R2`. |
+| [`src/modelos/explicabilidad_shap.py`](file:///c:/Users/usuario/Desktop/EPN/Semestres/QuintoSemestre/IA/Proyecto_IA/src/modelos/explicabilidad_shap.py) | Explicabilidad | Calcula valores de Shapley con `shap.TreeExplainer` y exporta cuantiles fisicos en `umbrales_virales.json`. |
 
 ---
 
-## 5. Tutorial de Instalación Paso a Paso
+## 6. Instalacion del Entorno
 
-Sigue estos pasos en tu terminal (PowerShell en Windows o Bash en Linux/macOS) para dejar el entorno 100% operativo:
+Ejecuta los siguientes pasos desde una terminal (PowerShell en Windows o Bash en Linux/macOS):
 
-### Paso 1: Clonar el repositorio y entrar a la carpeta
-```bash
-git clone https://github.com/FelipeM197/Proyecto-IA-Predictor-Viralidad.git
-cd Proyecto-IA-Predictor-Viralidad
-```
-
-### Paso 2: Crear y activar el entorno virtual de Python
-```bash
-# Crear el entorno virtual (si no está creado)
+```powershell
+# 1. Crear y activar el entorno virtual
 python -m venv .venv
+.\.venv\Scripts\activate
 
-# Activar en Windows (PowerShell)
-.venv\Scripts\activate
-
-# Activar en Linux / macOS
-source .venv/bin/activate
-```
-
-### Paso 3: Instalar las dependencias del proyecto
-```bash
-# Instalar todas las librerías científicas, de audio, ML y UI
+# 2. Instalar dependencias y paquete en modo editable
 pip install -r requirements.txt
-
-# Instalar el proyecto en modo editable (usando pyproject.toml)
 pip install -e .
-```
 
-### Paso 4: Configurar variables de entorno locales
-```bash
-# En Windows (PowerShell)
+# 3. Copiar plantilla de variables de entorno y verificar dependencias del sistema
 Copy-Item .env.example .env
-
-# En Linux / macOS
-cp .env.example .env
+.\.venv\Scripts\python.exe scripts/check_environment.py
 ```
 
-### Paso 5: Auditar el entorno y dependencias del sistema
-Ejecuta [`scripts/check_environment.py`](scripts/check_environment.py) para verificar que `Python`, `FFmpeg` y `Ollama` estén operativos:
-```bash
-python scripts/check_environment.py
+---
+
+## 7. Comandos de Ejecucion y Pruebas con `pytest`
+
+Ejecuta estos comandos desde la raiz del repositorio en Windows PowerShell utilizando el interprete del entorno virtual:
+
+* **Ejecucion del pipeline de preprocesamiento de 10 secciones (genera los CSVs en `datos/procesados/` y los 4 escaladores en `modelos_guardados/`):**
+```powershell
+.\.venv\Scripts\python.exe -m src.preprocesamiento.limpieza_integral_10_secciones
 ```
 
-> [!NOTE]
-> **Requisito del Sistema (FFmpeg):** `yt-dlp` y `librosa` requieren el ejecutable de `FFmpeg` en el sistema. Si el script de diagnóstico indica que falta, instálalo en Windows ejecutando:
-> ```powershell
-> winget install Gyan.FFmpeg
-> ```
-> Y reinicia tu terminal.
+* **Ejecucion del pipeline paralelo de texto libre y vectorizacion NLP (genera los 12 CSVs `*_texto_*.csv`, vectorizadores, escaladores y reporte JSON):**
+```powershell
+.\.venv\Scripts\python.exe -m src.preprocesamiento.limpieza_texto_10_secciones
+```
 
-> [!TIP]
-> **Para el Agente de Lenguaje (Ollama):** Si deseas ejecutar las recomendaciones con LLM local, instala Ollama desde [ollama.com](https://ollama.com) y descarga el modelo configurado ejecutando:
-> ```bash
-> ollama pull llama3
-> ```
-
----
-
-## 6. Módulos de Modelado y Explicabilidad (`src/modelos/`)
-
-El paquete `src/modelos/` implementa el entrenamiento comparativo de tres familias de algoritmos y la descomposición aditiva de predicciones sobre las 28 características acústicas estandarizadas.
-
-| Módulo | Fase | Responsabilidad Técnica |
-| :--- | :---: | :--- |
-| [`src/modelos/__init__.py`](src/modelos/__init__.py) | 5 y 6 | Exporta 18 símbolos públicos bajo carga diferida (PEP 562), evitando advertencias de `runpy` al ejecutar submódulos con `python -m`. |
-| [`src/modelos/modelo_baseline.py`](src/modelos/modelo_baseline.py) | 5 | Ajusta `RidgeCV` (regularización $L_2$) y `ElasticNetCV` (mezcla $L_1 + L_2$, `max_iter=5000`) como líneas base lineales. |
-| [`src/modelos/modelo_red_neuronal.py`](src/modelos/modelo_red_neuronal.py) | 5 | Define `RedNeuronalAcustica` sobre `MLPRegressor` `(128, 64, 32)`, activación `ReLU`, optimizador `adam` y parada temprana (`early_stopping=True`). |
-| [`src/modelos/modelo_arboles.py`](src/modelos/modelo_arboles.py) | 5 | Configura `RandomForestRegressor` (200 árboles bootstrap, `max_depth=10`) y `XGBRegressor` con `tree_method="hist"`. |
-| [`src/modelos/optimizador_hiperparametros.py`](src/modelos/optimizador_hiperparametros.py) | 5 | Ejecuta `GridSearchCV` con `KFold(n_splits=5, shuffle=True)` sobre 18 combinaciones de `XGBRegressor` minimizando el RMSE. |
-| [`src/modelos/evaluador_metricas.py`](src/modelos/evaluador_metricas.py) | 5 | Orquesta ingesta, partición estratificada $70 / 15 / 15$ sin fuga de datos, entrenamiento completo, evaluación en prueba (`MAE`, `RMSE`, `R2`) y guardado de artefactos. |
-| [`src/modelos/explicabilidad_shap.py`](src/modelos/explicabilidad_shap.py) | 6 | Calcula valores exactos de Shapley con `shap.TreeExplainer`, extrae los top 3 atributos favorables o perjudiciales y deriva cuantiles virales en escala física. |
-
----
-
-## 7. Artefactos en `modelos_guardados/` y Benchmark Actual
-
-La ejecución del pipeline serializa modelos binarios y reportes JSON en `modelos_guardados/`. Los pesos `.joblib` están excluidos de Git en [`.gitignore`](.gitignore) y se regeneran localmente con los comandos de la Sección 9:
-
-* `modelos_guardados/escalador_acustico.joblib`: `StandardScaler` ajustado exclusivamente sobre la partición de entrenamiento (`n_train = 560`).
-* `modelos_guardados/modelo_mlp_final.joblib`: estimador `MLPRegressor` nativo listo para `.predict()`.
-* `modelos_guardados/modelo_xgboost_final.joblib`: `XGBRegressor` calibrado consumido por el motor de inferencia y `TreeExplainer`.
-* [`modelos_guardados/reporte_comparativo_modelos.json`](modelos_guardados/reporte_comparativo_modelos.json): métricas comparativas en el conjunto ciego de prueba y resumen de validación cruzada.
-* [`modelos_guardados/umbrales_virales.json`](modelos_guardados/umbrales_virales.json): percentiles `p25`, `p50`, `p75` y `media` en unidades físicas para las 28 variables sobre el 15 % superior de `engagement_rate` en entrenamiento.
-
-### Resumen de Métricas Observadas (`respaldo_tiktok_csv`, partición 560 / 120 / 120)
-
-| Modelo | MAE (test) | RMSE (test) | $R^2$ (test) | Rol en el sistema |
-| :--- | :---: | :---: | :---: | :--- |
-| `elasticnet` | `0.008573` | `0.010699` | `0.2535` | Menor error empírico en test (`mejor_modelo_test`) |
-| `random_forest` | `0.008848` | `0.010889` | `0.2268` | Ensamble por *bagging* |
-| `ridge` | `0.008691` | `0.010944` | `0.2189` | Línea base $L_2$ |
-| `xgboost` | `0.008935` | `0.011012` | `0.2093` | Seleccionado para producción y `TreeExplainer` |
-| `mlp` | `0.012307` | `0.015471` | `-0.5608` | Red neuronal tabular de comparación |
-
-La optimización por validación cruzada de 5 pliegues sobre 18 combinaciones seleccionó `learning_rate = 0.03`, `max_depth = 3` y `n_estimators = 100` con `mejor_rmse_cv = 0.011642`. `ElasticNetCV` obtuvo el mejor ajuste puntual sobre este subconjunto tabular de respaldo, mientras `XGBRegressor` permanece como `modelo_seleccionado_produccion` para sostener el contrato de explicabilidad exacta con `TreeExplainer` en tiempo real.
-
----
-
-## 8. Cuadernos de Sustento Académico (`notebooks/`)
-
-Cada etapa técnica cuenta con un cuaderno reproducible en `notebooks/`:
-
-* [`notebooks/01_auditoria_ingesta_y_caidos.ipynb`](notebooks/01_auditoria_ingesta_y_caidos.ipynb): Auditoría de ingesta, supervivencia de enlaces y respaldo tabular.
-* [`notebooks/02_laboratorio_senales_dsp.ipynb`](notebooks/02_laboratorio_senales_dsp.ipynb): Laboratorio de procesamiento digital de señales acústicas (DSP).
-* [`notebooks/03_analisis_estadistico_target.ipynb`](notebooks/03_analisis_estadistico_target.ipynb): Análisis estadístico de la variable objetivo y selección de características.
-* [`notebooks/04_benchmark_modelos_y_shap.ipynb`](notebooks/04_benchmark_modelos_y_shap.ipynb): Benchmark comparativo de modelos y explicabilidad SHAP.
-
----
-
-## 9. Comandos Reproducibles en PowerShell (`.venv`)
-
-Ejecuta estos comandos desde la raíz del repositorio en Windows PowerShell para entrenar, recalcular umbrales virales y verificar la suite de pruebas:
-
-* **Entrenamiento y evaluación comparativa (Fase 5):**
+* **Entrenamiento y evaluacion comparativa de modelos:**
 ```powershell
 .\.venv\Scripts\python.exe -m src.modelos.evaluador_metricas
 ```
 
-* **Generación de umbrales virales SHAP en escala física (Fase 6):**
+* **Calculo de explicabilidad SHAP y umbrales virales:**
 ```powershell
 .\.venv\Scripts\python.exe -m src.modelos.explicabilidad_shap
 ```
 
-* **Ejecución silenciosa de pruebas unitarias y de integración (Fase 10):**
+* **Verificacion de contratos de datos de las 10 secciones (CSVs, 4 escaladores, ausencia de variables de texto, fuga y colinealidad):**
 ```powershell
-.\.venv\Scripts\python.exe -m pytest tests/test_modelos_inferencia.py tests/test_preprocesamiento.py -q --tb=short
+.\.venv\Scripts\python.exe -m pytest tests/test_limpieza_integral_10_secciones.py tests/test_preprocesamiento.py -q --tb=short
+```
+
+* **Verificacion conjunta de contratos NLP y tabulares de las 10 secciones:**
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests/test_limpieza_texto_10_secciones.py tests/test_limpieza_integral_10_secciones.py -q --tb=short --no-header
+```
+
+* **Ejecucion completa de la suite de pruebas del proyecto:**
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q --tb=short
+```
+
+---
+
+## 8. Documentacion Ejecutable por Dataset (`notebooks/documentacion_limpieza/`)
+
+Cada dominio del pipeline tabular cuenta con un cuaderno Jupyter ejecutado (22 celdas intercaladas con documentacion Markdown antes de cada celda de codigo) y un documento Markdown par sincronizados con [`src/preprocesamiento/limpieza_integral_10_secciones.py`](src/preprocesamiento/limpieza_integral_10_secciones.py):
+
+| Dominio | Cuaderno Ejecutable (`.ipynb`) | Documento Par (`.md`) | Filas Limpias |
+| :--- | :--- | :--- | :---: |
+| **TikTok Publicaciones** | [`01_limpieza_10_secciones_tiktok_publicaciones.ipynb`](notebooks/documentacion_limpieza/01_limpieza_10_secciones_tiktok_publicaciones.ipynb) | [`01_limpieza_10_secciones_tiktok_publicaciones.md`](notebooks/documentacion_limpieza/01_limpieza_10_secciones_tiktok_publicaciones.md) | `31,475` |
+| **Instagram Publicaciones** | [`02_limpieza_10_secciones_instagram_publicaciones.ipynb`](notebooks/documentacion_limpieza/02_limpieza_10_secciones_instagram_publicaciones.ipynb) | [`02_limpieza_10_secciones_instagram_publicaciones.md`](notebooks/documentacion_limpieza/02_limpieza_10_secciones_instagram_publicaciones.md) | `30,087` |
+| **YouTube Publicaciones** | [`03_limpieza_10_secciones_youtube_publicaciones.ipynb`](notebooks/documentacion_limpieza/03_limpieza_10_secciones_youtube_publicaciones.ipynb) | [`03_limpieza_10_secciones_youtube_publicaciones.md`](notebooks/documentacion_limpieza/03_limpieza_10_secciones_youtube_publicaciones.md) | `61,948` |
+| **TikTok Pistas Acusticas** | [`04_limpieza_10_secciones_tiktok_pistas_acusticas.ipynb`](notebooks/documentacion_limpieza/04_limpieza_10_secciones_tiktok_pistas_acusticas.ipynb) | [`04_limpieza_10_secciones_tiktok_pistas_acusticas.md`](notebooks/documentacion_limpieza/04_limpieza_10_secciones_tiktok_pistas_acusticas.md) | `3,560` |
+| **Multired Generalizado (1:1:1)** | [`05_limpieza_10_secciones_multired_generalizado.ipynb`](notebooks/documentacion_limpieza/05_limpieza_10_secciones_multired_generalizado.ipynb) | [`05_limpieza_10_secciones_multired_generalizado.md`](notebooks/documentacion_limpieza/05_limpieza_10_secciones_multired_generalizado.md) | `30,000` |
+
+Verificacion documental y de contratos en terminal:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests/test_notebooks_documentacion_limpieza.py tests/test_limpieza_integral_10_secciones.py -q --tb=short --no-header
 ```
