@@ -1,5 +1,6 @@
 import os
 import shutil
+import sys
 from pathlib import Path
 import yt_dlp
 from yt_dlp.utils import DownloadError, ExtractorError
@@ -11,6 +12,19 @@ logger = configurar_registro("ingesta.ytdlp")
 TIMEOUT_RED_SEC = int(os.getenv("YTDLP_SOCKET_TIMEOUT", "10"))
 REINTENTOS_RED = int(os.getenv("YTDLP_MAX_RETRIES", "2"))
 CALIDAD_MP3_KBPS = "192"
+
+
+def _resolver_ruta_ffmpeg() -> str | None:
+    ruta_path = shutil.which("ffmpeg")
+    if ruta_path:
+        return ruta_path
+    candidato_venv = Path(sys.executable).resolve().parent / "ffmpeg"
+    if candidato_venv.is_file():
+        return str(candidato_venv)
+    candidato_local = Path.home() / ".local" / "bin" / "ffmpeg"
+    if candidato_local.is_file():
+        return str(candidato_local)
+    return None
 
 
 def descargar_audio_url(
@@ -31,7 +45,7 @@ def descargar_audio_url(
     plantilla_salida = str(carpeta / f"{id_limpio}.%(ext)s")
     ruta_mp3 = carpeta / f"{id_limpio}.mp3"
 
-    ffmpeg_activo = shutil.which("ffmpeg") is not None
+    ruta_ffmpeg = _resolver_ruta_ffmpeg()
     opciones: dict = {
         "format": "bestaudio/best",
         "outtmpl": plantilla_salida,
@@ -42,7 +56,8 @@ def descargar_audio_url(
         "no_warnings": True,
     }
 
-    if ffmpeg_activo:
+    if ruta_ffmpeg:
+        opciones["ffmpeg_location"] = ruta_ffmpeg
         opciones["postprocessors"] = [
             {
                 "key": "FFmpegExtractAudio",
