@@ -265,18 +265,29 @@ Ejecuta estos comandos desde la raiz del repositorio en Windows PowerShell utili
 
 ## 8. Documentacion Ejecutable por Dataset (`notebooks/documentacion_limpieza/`)
 
-Cada dominio del pipeline tabular cuenta con un cuaderno Jupyter ejecutado (22 celdas intercaladas con documentacion Markdown antes de cada celda de codigo) y un documento Markdown par sincronizados con [`src/preprocesamiento/limpieza_integral_10_secciones.py`](src/preprocesamiento/limpieza_integral_10_secciones.py):
+Cada cuaderno Jupyter es autocontenido (22 celdas intercaladas con documentacion Markdown detallada antes de cada celda de codigo ejecutada, sin archivos `.md` externos) y se organiza en dos subcarpetas segun el dominio del pipeline:
 
-| Dominio | Cuaderno Ejecutable (`.ipynb`) | Documento Par (`.md`) | Filas Limpias |
-| :--- | :--- | :--- | :---: |
-| **TikTok Publicaciones** | [`01_limpieza_10_secciones_tiktok_publicaciones.ipynb`](notebooks/documentacion_limpieza/01_limpieza_10_secciones_tiktok_publicaciones.ipynb) | [`01_limpieza_10_secciones_tiktok_publicaciones.md`](notebooks/documentacion_limpieza/01_limpieza_10_secciones_tiktok_publicaciones.md) | `31,475` |
-| **Instagram Publicaciones** | [`02_limpieza_10_secciones_instagram_publicaciones.ipynb`](notebooks/documentacion_limpieza/02_limpieza_10_secciones_instagram_publicaciones.ipynb) | [`02_limpieza_10_secciones_instagram_publicaciones.md`](notebooks/documentacion_limpieza/02_limpieza_10_secciones_instagram_publicaciones.md) | `30,087` |
-| **YouTube Publicaciones** | [`03_limpieza_10_secciones_youtube_publicaciones.ipynb`](notebooks/documentacion_limpieza/03_limpieza_10_secciones_youtube_publicaciones.ipynb) | [`03_limpieza_10_secciones_youtube_publicaciones.md`](notebooks/documentacion_limpieza/03_limpieza_10_secciones_youtube_publicaciones.md) | `61,948` |
-| **TikTok Pistas Acusticas** | [`04_limpieza_10_secciones_tiktok_pistas_acusticas.ipynb`](notebooks/documentacion_limpieza/04_limpieza_10_secciones_tiktok_pistas_acusticas.ipynb) | [`04_limpieza_10_secciones_tiktok_pistas_acusticas.md`](notebooks/documentacion_limpieza/04_limpieza_10_secciones_tiktok_pistas_acusticas.md) | `3,560` |
-| **Multired Generalizado (1:1:1)** | [`05_limpieza_10_secciones_multired_generalizado.ipynb`](notebooks/documentacion_limpieza/05_limpieza_10_secciones_multired_generalizado.ipynb) | [`05_limpieza_10_secciones_multired_generalizado.md`](notebooks/documentacion_limpieza/05_limpieza_10_secciones_multired_generalizado.md) | `30,000` |
+### Subcarpeta `audio/` ([`limpieza_integral_10_secciones.py`](src/preprocesamiento/limpieza_integral_10_secciones.py))
+
+| Dominio | Cuaderno Autocontenido (`.ipynb`) | Filas Limpias |
+| :--- | :--- | :---: |
+| **TikTok Publicaciones** | [`01_limpieza_10_secciones_tiktok_publicaciones.ipynb`](notebooks/documentacion_limpieza/audio/01_limpieza_10_secciones_tiktok_publicaciones.ipynb) | `31,475` |
+| **Instagram Publicaciones** | [`02_limpieza_10_secciones_instagram_publicaciones.ipynb`](notebooks/documentacion_limpieza/audio/02_limpieza_10_secciones_instagram_publicaciones.ipynb) | `30,087` |
+| **YouTube Publicaciones** | [`03_limpieza_10_secciones_youtube_publicaciones.ipynb`](notebooks/documentacion_limpieza/audio/03_limpieza_10_secciones_youtube_publicaciones.ipynb) | `61,948` |
+| **TikTok Pistas Acusticas** | [`04_limpieza_10_secciones_tiktok_pistas_acusticas.ipynb`](notebooks/documentacion_limpieza/audio/04_limpieza_10_secciones_tiktok_pistas_acusticas.ipynb) | `3,560` |
+| **Multired Generalizado (1:1:1)** | [`05_limpieza_10_secciones_multired_generalizado.ipynb`](notebooks/documentacion_limpieza/audio/05_limpieza_10_secciones_multired_generalizado.ipynb) | `30,000` |
+
+### Subcarpeta `texto/` ([`limpieza_texto_10_secciones.py`](src/preprocesamiento/limpieza_texto_10_secciones.py))
+
+| Dominio | Cuaderno Autocontenido (`.ipynb`) | Filas Limpias |
+| :--- | :--- | :---: |
+| **TikTok Texto NLP** | [`01_limpieza_texto_10_secciones_tiktok.ipynb`](notebooks/documentacion_limpieza/texto/01_limpieza_texto_10_secciones_tiktok.ipynb) | `29,383` |
+| **Instagram Texto NLP** | [`02_limpieza_texto_10_secciones_instagram.ipynb`](notebooks/documentacion_limpieza/texto/02_limpieza_texto_10_secciones_instagram.ipynb) | `35,088` |
+| **YouTube Texto NLP** | [`03_limpieza_texto_10_secciones_youtube.ipynb`](notebooks/documentacion_limpieza/texto/03_limpieza_texto_10_secciones_youtube.ipynb) | `61,945` |
+| **Multired Texto NLP (1:1:1)** | [`04_limpieza_texto_10_secciones_multired.ipynb`](notebooks/documentacion_limpieza/texto/04_limpieza_texto_10_secciones_multired.ipynb) | `30,000` |
 
 Verificacion documental y de contratos en terminal:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest tests/test_notebooks_documentacion_limpieza.py tests/test_limpieza_integral_10_secciones.py -q --tb=short --no-header
+.\.venv\Scripts\python.exe -m pytest tests/test_notebooks_documentacion_limpieza.py tests/test_limpieza_integral_10_secciones.py tests/test_limpieza_texto_10_secciones.py -q --tb=short --no-header
 ```

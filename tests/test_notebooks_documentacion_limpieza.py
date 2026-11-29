@@ -1,4 +1,4 @@
-"""Pruebas de integridad documental y ejecucion para los cuadernos de limpieza en 10 secciones."""
+"""Pruebas de integridad documental y ejecucion para los cuadernos de limpieza en audio y texto."""
 
 import json
 import re
@@ -7,13 +7,22 @@ from pathlib import Path
 from config import settings
 
 DIR_DOCS_LIMPIEZA = settings.BASE_DIR / "notebooks" / "documentacion_limpieza"
+DIR_AUDIO = DIR_DOCS_LIMPIEZA / "audio"
+DIR_TEXTO = DIR_DOCS_LIMPIEZA / "texto"
 
-BASES_ESPERADAS = [
-    "01_limpieza_10_secciones_tiktok_publicaciones",
-    "02_limpieza_10_secciones_instagram_publicaciones",
-    "03_limpieza_10_secciones_youtube_publicaciones",
-    "04_limpieza_10_secciones_tiktok_pistas_acusticas",
-    "05_limpieza_10_secciones_multired_generalizado",
+NOTEBOOKS_AUDIO = [
+    "01_limpieza_10_secciones_tiktok_publicaciones.ipynb",
+    "02_limpieza_10_secciones_instagram_publicaciones.ipynb",
+    "03_limpieza_10_secciones_youtube_publicaciones.ipynb",
+    "04_limpieza_10_secciones_tiktok_pistas_acusticas.ipynb",
+    "05_limpieza_10_secciones_multired_generalizado.ipynb",
+]
+
+NOTEBOOKS_TEXTO = [
+    "01_limpieza_texto_10_secciones_tiktok.ipynb",
+    "02_limpieza_texto_10_secciones_instagram.ipynb",
+    "03_limpieza_texto_10_secciones_youtube.ipynb",
+    "04_limpieza_texto_10_secciones_multired.ipynb",
 ]
 
 PALABRAS_PROHIBIDAS_IA = [
@@ -67,6 +76,12 @@ REGEX_EMOJI = re.compile(
 )
 
 
+def _rutas_notebooks_esperados() -> list[Path]:
+    rutas_audio = [DIR_AUDIO / nombre for nombre in NOTEBOOKS_AUDIO]
+    rutas_texto = [DIR_TEXTO / nombre for nombre in NOTEBOOKS_TEXTO]
+    return rutas_audio + rutas_texto
+
+
 def _normalizar(texto: str) -> str:
     mapa = {
         "á": "a", "é": "e", "í": "i", "ó": "o", "ú": "u", "ü": "u", "ñ": "n",
@@ -88,29 +103,39 @@ def _texto_completo_notebook(ruta_nb: Path) -> str:
     return "\n".join(partes)
 
 
-def test_existencia_5_notebooks_y_5_markdowns():
-    for base in BASES_ESPERADAS:
-        ruta_nb = DIR_DOCS_LIMPIEZA / f"{base}.ipynb"
-        ruta_md = DIR_DOCS_LIMPIEZA / f"{base}.md"
-        assert ruta_nb.is_file(), f"Falta notebook: {ruta_nb.name}"
-        assert ruta_nb.stat().st_size > 0, f"Notebook vacio: {ruta_nb.name}"
-        assert ruta_md.is_file(), f"Falta documento Markdown: {ruta_md.name}"
-        assert ruta_md.stat().st_size > 0, f"Documento Markdown vacio: {ruta_md.name}"
+def test_separacion_audio_texto_y_cero_archivos_markdown():
+    assert DIR_AUDIO.is_dir(), "Falta subcarpeta notebooks/documentacion_limpieza/audio/"
+    assert DIR_TEXTO.is_dir(), "Falta subcarpeta notebooks/documentacion_limpieza/texto/"
+
+    archivos_md = list(DIR_DOCS_LIMPIEZA.rglob("*.md"))
+    assert len(archivos_md) == 0, f"No debe haber archivos .md externos: {[p.name for p in archivos_md]}"
+
+    sueltos_raiz = [p.name for p in DIR_DOCS_LIMPIEZA.iterdir() if p.is_file()]
+    assert len(sueltos_raiz) == 0, f"Archivos sueltos en raiz de documentacion_limpieza: {sueltos_raiz}"
+
+    for ruta_nb in _rutas_notebooks_esperados():
+        assert ruta_nb.is_file(), f"Falta notebook: {ruta_nb}"
+        assert ruta_nb.stat().st_size > 0, f"Notebook vacio: {ruta_nb}"
 
 
 def test_estructura_22_celdas_markdown_antes_de_codigo_y_ejecucion_sin_errores():
-    for base in BASES_ESPERADAS:
-        ruta_nb = DIR_DOCS_LIMPIEZA / f"{base}.ipynb"
+    for ruta_nb in _rutas_notebooks_esperados():
         nb = json.loads(ruta_nb.read_text(encoding="utf-8"))
         celdas = nb["cells"]
         assert len(celdas) == 22, f"Se esperaban 22 celdas en {ruta_nb.name}, encontradas {len(celdas)}"
+
+        primera_md = _normalizar("".join(celdas[0].get("source", [])))
+        assert "## columnas:" in primera_md, f"Falta seccion 'Columnas' en la primera celda de {ruta_nb.name}"
+        assert "limpieza" in primera_md and "consolidacion" in primera_md and "proposito" in primera_md, (
+            f"La seccion Columnas de {ruta_nb.name} debe explicar limpieza, consolidacion y proposito"
+        )
 
         numero_ejecucion = 1
         for idx, celda in enumerate(celdas):
             if idx % 2 == 0:
                 assert celda["cell_type"] == "markdown", f"Celda {idx} debe ser markdown en {ruta_nb.name}"
                 texto_md = "".join(celda.get("source", [])).strip()
-                assert len(texto_md) >= 120, f"Documentacion markdown muy corta en celda {idx} de {ruta_nb.name}"
+                assert len(texto_md) >= 150, f"Documentacion markdown muy corta en celda {idx} de {ruta_nb.name}"
             else:
                 assert celda["cell_type"] == "code", f"Celda {idx} debe ser code en {ruta_nb.name}"
                 assert celdas[idx - 1]["cell_type"] == "markdown"
@@ -127,37 +152,24 @@ def test_estructura_22_celdas_markdown_antes_de_codigo_y_ejecucion_sin_errores()
                     assert "Traceback" not in texto_out, f"Traceback en celda {idx} de {ruta_nb.name}"
 
 
-def test_presencia_10_secciones_explicitas():
-    for base in BASES_ESPERADAS:
-        ruta_nb = DIR_DOCS_LIMPIEZA / f"{base}.ipynb"
-        ruta_md = DIR_DOCS_LIMPIEZA / f"{base}.md"
-
+def test_presencia_10_secciones_explicitas_en_los_9_notebooks():
+    for ruta_nb in _rutas_notebooks_esperados():
         txt_nb = _normalizar(_texto_completo_notebook(ruta_nb))
-        txt_md = _normalizar(ruta_md.read_text(encoding="utf-8"))
-
         for n in range(1, 11):
             patron = rf"\bseccion\s+{n}\b"
             assert re.search(patron, txt_nb), f"Falta 'Seccion {n}' en {ruta_nb.name}"
-            assert re.search(patron, txt_md), f"Falta 'Seccion {n}' en {ruta_md.name}"
 
 
 def test_cero_emojis_guiones_largos_rutas_privadas_y_vocabulario_ia():
-    for base in BASES_ESPERADAS:
-        ruta_nb = DIR_DOCS_LIMPIEZA / f"{base}.ipynb"
-        ruta_md = DIR_DOCS_LIMPIEZA / f"{base}.md"
-
-        muestras = [
-            (ruta_nb.name, _texto_completo_notebook(ruta_nb)),
-            (ruta_md.name, ruta_md.read_text(encoding="utf-8")),
-        ]
-        for etiqueta, contenido in muestras:
-            assert "\u2014" not in contenido, f"Guion largo encontrado en {etiqueta}"
-            assert not REGEX_EMOJI.search(contenido), f"Emoji encontrado en {etiqueta}"
-            contenido_low = contenido.lower()
-            assert "c:\\users" not in contenido_low and "c:/users" not in contenido_low, (
-                f"Ruta privada expuesta en {etiqueta}"
-            )
-            norm = _normalizar(contenido)
-            for termino in PALABRAS_PROHIBIDAS_IA:
-                patron = r"\b" + re.escape(termino) + r"\b"
-                assert not re.search(patron, norm), f"Vocabulario IA '{termino}' en {etiqueta}"
+    for ruta_nb in _rutas_notebooks_esperados():
+        contenido = _texto_completo_notebook(ruta_nb)
+        assert "\u2014" not in contenido, f"Guion largo encontrado en {ruta_nb.name}"
+        assert not REGEX_EMOJI.search(contenido), f"Emoji encontrado en {ruta_nb.name}"
+        contenido_low = contenido.lower()
+        assert "c:\\users" not in contenido_low and "c:/users" not in contenido_low, (
+            f"Ruta privada expuesta en {ruta_nb.name}"
+        )
+        norm = _normalizar(contenido)
+        for termino in PALABRAS_PROHIBIDAS_IA:
+            patron = r"\b" + re.escape(termino) + r"\b"
+            assert not re.search(patron, norm), f"Vocabulario IA '{termino}' en {ruta_nb.name}"
