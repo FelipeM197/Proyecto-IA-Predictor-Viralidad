@@ -291,3 +291,87 @@ Verificacion documental y de contratos en terminal:
 ```powershell
 .\.venv\Scripts\python.exe -m pytest tests/test_notebooks_documentacion_limpieza.py tests/test_limpieza_integral_10_secciones.py tests/test_limpieza_texto_10_secciones.py -q --tb=short --no-header
 ```
+
+---
+
+## 9. Arquitectura de Modelos Predictivos (Audio/Tabular y Texto NLP) y Resultados en `test`
+
+El entrenamiento comparativo esta dividido en dos ramas especializadas e independientes que evaluan 4 familias de algoritmos (`Baseline Lineal`, `Random Forest`, `XGBoost` y `MLP` de 5 capas) sobre **Clasificacion** (`nivel_viralidad` en `0=Bajo, 1=Medio, 2=Alto`) y **Regresion** (`engagement_rate_log`, `popularity_log` o `target_zscore_plataforma`). Todos los modelos se entrenan sobre `train` balanceado (`SMOTE` / `SMOTER`), seleccionan ganador en `val` intacto y reportan metricas definitivas sobre `test` intacto.
+
+### Diagrama de Arquitectura de las Ramas y Fusión Tardía (*Late Fusion*)
+
+```mermaid
+flowchart TD
+    subgraph RamaAudio["Rama A: Audio / Tabular (src/modelos/entrenador_modelos_audio_tabular.py)"]
+        A_IN["Entradas Z-Score (17 a 37 features)<br/>TikTok, Instagram, YouTube, Pistas, Multired"]
+        A_M1["Baseline Lineal<br/>RidgeCV / ElasticNetCV / Logistic(C=1.0)"]
+        A_M2["Random Forest<br/>200 arboles, max_depth=10"]
+        A_M3["XGBoost<br/>max_depth 3-7, lr 0.03-0.15, subsample=0.8"]
+        A_M4["Red Neuronal Propia (MLP 5 Capas)<br/>Entrada -> 128(ReLU) -> 64(ReLU) -> 32(ReLU) -> Salida<br/>Adam lr=0.003, L2 alpha=0.001, EarlyStopping=15"]
+        A_OUT["10 Ganadores (.joblib)<br/>modelos_guardados/audio_tabular/"]
+        A_IN --> A_M1 & A_M2 & A_M3 & A_M4 --> A_OUT
+    end
+
+    subgraph RamaTexto["Rama B: Texto / NLP (src/modelos/entrenador_modelos_texto_nlp.py)"]
+        T_IN["Entradas Z-Score (32 a 45 features)<br/>14-30 variables lexicas + 15 componentes TF-IDF/SVD"]
+        T_M1["Baseline Lineal<br/>RidgeCV / ElasticNetCV / Logistic(C=0.5)"]
+        T_M2["Random Forest<br/>200 arboles, max_depth=12"]
+        T_M3["XGBoost Regularizado NLP<br/>colsample_bytree=0.7, reg_lambda=2.0"]
+        T_M4["Red Neuronal Propia NLP (MLP 5 Capas)<br/>Entrada -> 128(ReLU) -> 64(ReLU) -> 32(ReLU) -> Salida<br/>Adam lr=0.001, L2 alpha=0.01, EarlyStopping=15"]
+        T_OUT["8 Ganadores (.joblib)<br/>modelos_guardados/texto_nlp/"]
+        T_IN --> T_M1 & T_M2 & T_M3 & T_M4 --> T_OUT
+    end
+
+    A_OUT --> FUSION["Late Fusion Multimodal<br/>Promedio ponderado de probabilidades [p0, p1, p2]<br/>y engagement_rate_log + Top-5 SHAP"]
+    T_OUT --> FUSION
+```
+
+### Arquitectura Interna de la Red Neuronal Propia (MLP de 5 Capas)
+
+```mermaid
+flowchart LR
+    L1["Capa 1: Entrada<br/>n_features (Z-Score)<br/>Audio: 17-37 | Texto: 32-45"]
+    L2["Capa 2: Oculta 1<br/>128 neuronas<br/>Activacion: ReLU"]
+    L3["Capa 3: Oculta 2<br/>64 neuronas<br/>Activacion: ReLU"]
+    L4["Capa 4: Oculta 3<br/>32 neuronas<br/>Activacion: ReLU"]
+    L5C["Capa 5 (Clasificacion)<br/>3 neuronas | Softmax<br/>Clases: Bajo(0), Medio(1), Alto(2)"]
+    L5R["Capa 5 (Regresion)<br/>1 neurona | Lineal<br/>Target: engagement_rate_log"]
+
+    L1 --> L2 --> L3 --> L4
+    L4 --> L5C
+    L4 --> L5R
+```
+
+### Resultados Oficiales en Conjunto de Prueba (`test` Intacto)
+
+#### Rama Audio / Tabular ([`reporte_modelos_audio_tabular.json`](modelos_guardados/reporte_modelos_audio_tabular.json) | [`05_benchmark_modelos_audio_tabular.ipynb`](notebooks/05_benchmark_modelos_audio_tabular.ipynb))
+
+| Dataset | Ganador Clasificacion | Accuracy | F1-Macro | ROC-AUC OvR | Ganador Regresion | R2 | RMSE | Spearman |
+| :--- | :--- | :---: | :---: | :---: | :--- | :---: | :---: | :---: |
+| **TikTok Publicaciones** | `xgboost` | `0.4456` | `0.4383` | `0.6332` | `xgboost` | `-0.0123` | `0.0554` | `0.2903` |
+| **Instagram Publicaciones** | `xgboost` | `0.3469` | `0.3468` | `0.5154` | `xgboost` | `-0.0405` | `0.0214` | `0.0070` |
+| **YouTube Publicaciones** | `xgboost` | `0.5301` | `0.5257` | `0.7254` | `xgboost` | `0.1004` | `0.0462` | `0.4682` |
+| **TikTok Pistas Acusticas** | `xgboost` | `0.5262` | `0.5229` | `0.7233` | `xgboost` | `0.1149` | `1.1389` | `0.3943` |
+| **Multired Generalizado** | `xgboost` | `0.3853` | `0.3845` | `0.5658` | `random_forest` | `-0.1074` | `1.0924` | `0.1632` |
+
+#### Rama Texto / NLP ([`reporte_modelos_texto_nlp.json`](modelos_guardados/reporte_modelos_texto_nlp.json) | [`06_benchmark_modelos_texto_nlp.ipynb`](notebooks/06_benchmark_modelos_texto_nlp.ipynb))
+
+| Dataset | Ganador Clasificacion | Accuracy | F1-Macro | ROC-AUC OvR | Ganador Regresion | R2 | RMSE | Spearman |
+| :--- | :--- | :---: | :---: | :---: | :--- | :---: | :---: | :---: |
+| **TikTok Texto** | `xgboost` | `0.4725` | `0.4712` | `0.6618` | `xgboost` | `0.1085` | `0.0522` | `0.3543` |
+| **Instagram Texto** | `xgboost` | `0.5448` | `0.5406` | `0.7281` | `xgboost` | `0.1350` | `0.0798` | `0.5015` |
+| **YouTube Texto** | `xgboost` | `0.7257` | `0.7235` | `0.8882` | `xgboost` | `0.5024` | `0.0345` | `0.7491` |
+| **Multired Texto** | `xgboost` | `0.4724` | `0.4701` | `0.6761` | `xgboost` | `0.0627` | `0.9363` | `0.3467` |
+
+### Comandos de Entrenamiento y Pruebas de Modelos
+
+```powershell
+# Entrenamiento Rama Audio / Tabular
+.\.venv\Scripts\python.exe -m src.modelos.entrenador_modelos_audio_tabular
+
+# Entrenamiento Rama Texto / NLP
+.\.venv\Scripts\python.exe -m src.modelos.entrenador_modelos_texto_nlp
+
+# Validacion de todos los modelos y suite completa (70 pruebas)
+.\.venv\Scripts\python.exe -m pytest tests/ -q --tb=short --no-header
+```

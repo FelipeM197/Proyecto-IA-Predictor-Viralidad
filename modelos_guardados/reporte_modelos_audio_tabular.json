@@ -1,0 +1,1828 @@
+{
+  "datasets": {
+    "tiktok_publicaciones": {
+      "n_features": 25,
+      "n_train_clf": 18732,
+      "n_train_reg": 19830,
+      "n_val": 4721,
+      "n_test": 4722,
+      "target_regresion": "engagement_rate_log",
+      "clasificacion": {
+        "ganador": "xgboost",
+        "hiperparametros_xgb": {
+          "max_depth": 3,
+          "learning_rate": 0.15,
+          "n_estimators": 200
+        },
+        "ruta_modelo": "modelos_guardados\\audio_tabular\\mejor_clf_tiktok_publicaciones.joblib",
+        "val": {
+          "logistic": {
+            "accuracy": 0.4179199322177505,
+            "f1_macro": 0.4050101057995444,
+            "roc_auc_ovr": 0.6022935707527591,
+            "matriz_confusion": [
+              [
+                796,
+                285,
+                499
+              ],
+              [
+                563,
+                347,
+                650
+              ],
+              [
+                429,
+                322,
+                830
+              ]
+            ]
+          },
+          "random_forest": {
+            "accuracy": 0.44376191484854904,
+            "f1_macro": 0.4245965955913462,
+            "roc_auc_ovr": 0.6262428521234996,
+            "matriz_confusion": [
+              [
+                735,
+                234,
+                611
+              ],
+              [
+                437,
+                336,
+                787
+              ],
+              [
+                327,
+                230,
+                1024
+              ]
+            ]
+          },
+          "xgboost": {
+            "accuracy": 0.4427028171997458,
+            "f1_macro": 0.43405766865036227,
+            "roc_auc_ovr": 0.6238530557284329,
+            "matriz_confusion": [
+              [
+                753,
+                327,
+                500
+              ],
+              [
+                464,
+                435,
+                661
+              ],
+              [
+                337,
+                342,
+                902
+              ]
+            ]
+          },
+          "mlp": {
+            "accuracy": 0.4092353314975641,
+            "f1_macro": 0.399839473717553,
+            "roc_auc_ovr": 0.591911734687215,
+            "matriz_confusion": [
+              [
+                579,
+                394,
+                607
+              ],
+              [
+                385,
+                430,
+                745
+              ],
+              [
+                301,
+                357,
+                923
+              ]
+            ]
+          }
+        },
+        "test": {
+          "logistic": {
+            "accuracy": 0.4311732316814909,
+            "f1_macro": 0.41832360677627517,
+            "roc_auc_ovr": 0.6126990900821526,
+            "matriz_confusion": [
+              [
+                865,
+                274,
+                431
+              ],
+              [
+                554,
+                364,
+                670
+              ],
+              [
+                461,
+                296,
+                807
+              ]
+            ]
+          },
+          "random_forest": {
+            "accuracy": 0.4485387547649301,
+            "f1_macro": 0.43024390565468423,
+            "roc_auc_ovr": 0.633860882902917,
+            "matriz_confusion": [
+              [
+                770,
+                253,
+                547
+              ],
+              [
+                471,
+                340,
+                777
+              ],
+              [
+                318,
+                238,
+                1008
+              ]
+            ]
+          },
+          "xgboost": {
+            "accuracy": 0.4455739093604405,
+            "f1_macro": 0.4382862398160774,
+            "roc_auc_ovr": 0.6332115680817908,
+            "matriz_confusion": [
+              [
+                780,
+                347,
+                443
+              ],
+              [
+                481,
+                451,
+                656
+              ],
+              [
+                353,
+                338,
+                873
+              ]
+            ]
+          },
+          "mlp": {
+            "accuracy": 0.4243964421855146,
+            "f1_macro": 0.41657841627398856,
+            "roc_auc_ovr": 0.5999978834383851,
+            "matriz_confusion": [
+              [
+                599,
+                426,
+                545
+              ],
+              [
+                392,
+                474,
+                722
+              ],
+              [
+                300,
+                333,
+                931
+              ]
+            ]
+          }
+        }
+      },
+      "regresion": {
+        "ganador": "xgboost",
+        "variante_lineal": "ElasticNetCV",
+        "hiperparametros_xgb": {
+          "max_depth": 3,
+          "learning_rate": 0.15,
+          "n_estimators": 200
+        },
+        "ruta_modelo": "modelos_guardados\\audio_tabular\\mejor_reg_tiktok_publicaciones.joblib",
+        "val": {
+          "lineal": {
+            "r2": -0.1242807905925889,
+            "rmse": 0.05857585833615854,
+            "mae": 0.04857962707020895,
+            "spearman": 0.255941720543674
+          },
+          "random_forest": {
+            "r2": -0.055734832413839586,
+            "rmse": 0.056762130962437034,
+            "mae": 0.046665614230751294,
+            "spearman": 0.28433325832886447
+          },
+          "xgboost": {
+            "r2": -0.01209709926224889,
+            "rmse": 0.05557664883210186,
+            "mae": 0.04498556115903167,
+            "spearman": 0.2656347669656073
+          },
+          "mlp": {
+            "r2": -0.06471006126147949,
+            "rmse": 0.057002899245872006,
+            "mae": 0.04611325116471533,
+            "spearman": 0.25958096384996293
+          }
+        },
+        "test": {
+          "lineal": {
+            "r2": -0.11764660974878471,
+            "rmse": 0.05822215845466187,
+            "mae": 0.04832214675822752,
+            "spearman": 0.27629090881989715
+          },
+          "random_forest": {
+            "r2": -0.05044635983950929,
+            "rmse": 0.05644467666120211,
+            "mae": 0.046339561645547436,
+            "spearman": 0.30452081794772135
+          },
+          "xgboost": {
+            "r2": -0.01228434506018572,
+            "rmse": 0.05540989275942539,
+            "mae": 0.04454565931225142,
+            "spearman": 0.2903111830946656
+          },
+          "mlp": {
+            "r2": -0.06839876339485595,
+            "rmse": 0.05692496046816886,
+            "mae": 0.04571361919901393,
+            "spearman": 0.2691233675541727
+          }
+        }
+      },
+      "top_5_features_clf": [
+        {
+          "feature": "sadness",
+          "importancia": 0.08423025161027908,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "antiguedad_meses",
+          "importancia": 0.08083060383796692,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "joy",
+          "importancia": 0.07919313758611679,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "duracion_sec",
+          "importancia": 0.07165095955133438,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "topic_Beauty Fashion",
+          "importancia": 0.05522981658577919,
+          "metodo": "shap_tree_explainer"
+        }
+      ],
+      "top_5_features_reg": [
+        {
+          "feature": "sadness",
+          "importancia": 0.005220095161348581,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "antiguedad_meses",
+          "importancia": 0.004861991852521896,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "surprise",
+          "importancia": 0.004221413284540176,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "hora_publicacion",
+          "importancia": 0.003764288267120719,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "topic_Beauty Fashion",
+          "importancia": 0.003385507268831134,
+          "metodo": "shap_tree_explainer"
+        }
+      ],
+      "ejemplos_test": [
+        {
+          "indice_test": 0,
+          "clase_real": 0,
+          "etiqueta_real": "Bajo",
+          "clase_predicha": 1,
+          "etiqueta_predicha": "Medio",
+          "probabilidades": [
+            0.329213,
+            0.381252,
+            0.289535
+          ],
+          "target_regresion": "engagement_rate_log",
+          "valor_regresion_real": 0.035846,
+          "valor_regresion_predicho": 0.095081,
+          "engagement_rate_real_pct": 3.6496,
+          "engagement_rate_predicho_pct": 9.9747
+        },
+        {
+          "indice_test": 9,
+          "clase_real": 1,
+          "etiqueta_real": "Medio",
+          "clase_predicha": 0,
+          "etiqueta_predicha": "Bajo",
+          "probabilidades": [
+            0.677808,
+            0.189566,
+            0.132626
+          ],
+          "target_regresion": "engagement_rate_log",
+          "valor_regresion_real": 0.067268,
+          "valor_regresion_predicho": 0.082916,
+          "engagement_rate_real_pct": 6.9583,
+          "engagement_rate_predicho_pct": 8.6451
+        },
+        {
+          "indice_test": 1,
+          "clase_real": 2,
+          "etiqueta_real": "Alto",
+          "clase_predicha": 2,
+          "etiqueta_predicha": "Alto",
+          "probabilidades": [
+            0.312066,
+            0.271193,
+            0.416741
+          ],
+          "target_regresion": "engagement_rate_log",
+          "valor_regresion_real": 0.147669,
+          "valor_regresion_predicho": 0.103511,
+          "engagement_rate_real_pct": 15.9129,
+          "engagement_rate_predicho_pct": 10.9058
+        }
+      ]
+    },
+    "instagram_publicaciones": {
+      "n_features": 37,
+      "n_train_clf": 17982,
+      "n_train_reg": 18954,
+      "n_val": 4513,
+      "n_test": 4514,
+      "target_regresion": "engagement_rate_log",
+      "clasificacion": {
+        "ganador": "xgboost",
+        "hiperparametros_xgb": {
+          "max_depth": 7,
+          "learning_rate": 0.08,
+          "n_estimators": 100
+        },
+        "ruta_modelo": "modelos_guardados\\audio_tabular\\mejor_clf_instagram_publicaciones.joblib",
+        "val": {
+          "logistic": {
+            "accuracy": 0.3294925769997784,
+            "f1_macro": 0.329078430819743,
+            "roc_auc_ovr": 0.49462939399313494,
+            "matriz_confusion": [
+              [
+                523,
+                522,
+                457
+              ],
+              [
+                549,
+                519,
+                463
+              ],
+              [
+                488,
+                547,
+                445
+              ]
+            ]
+          },
+          "random_forest": {
+            "accuracy": 0.33636162198094394,
+            "f1_macro": 0.3362357449352622,
+            "roc_auc_ovr": 0.5099178000670853,
+            "matriz_confusion": [
+              [
+                489,
+                540,
+                473
+              ],
+              [
+                525,
+                539,
+                467
+              ],
+              [
+                465,
+                525,
+                490
+              ]
+            ]
+          },
+          "xgboost": {
+            "accuracy": 0.3427875027697762,
+            "f1_macro": 0.34277351468105044,
+            "roc_auc_ovr": 0.5051871143350537,
+            "matriz_confusion": [
+              [
+                511,
+                515,
+                476
+              ],
+              [
+                520,
+                531,
+                480
+              ],
+              [
+                480,
+                495,
+                505
+              ]
+            ]
+          },
+          "mlp": {
+            "accuracy": 0.33348105473077777,
+            "f1_macro": 0.3298001069581162,
+            "roc_auc_ovr": 0.4945084715258728,
+            "matriz_confusion": [
+              [
+                527,
+                625,
+                350
+              ],
+              [
+                560,
+                613,
+                358
+              ],
+              [
+                521,
+                594,
+                365
+              ]
+            ]
+          }
+        },
+        "test": {
+          "logistic": {
+            "accuracy": 0.34027470093043866,
+            "f1_macro": 0.33997070992786055,
+            "roc_auc_ovr": 0.5074612475706953,
+            "matriz_confusion": [
+              [
+                507,
+                539,
+                455
+              ],
+              [
+                509,
+                553,
+                454
+              ],
+              [
+                510,
+                511,
+                476
+              ]
+            ]
+          },
+          "random_forest": {
+            "accuracy": 0.33495790872840053,
+            "f1_macro": 0.33495402580470685,
+            "roc_auc_ovr": 0.5108034124035877,
+            "matriz_confusion": [
+              [
+                511,
+                503,
+                487
+              ],
+              [
+                520,
+                504,
+                492
+              ],
+              [
+                516,
+                484,
+                497
+              ]
+            ]
+          },
+          "xgboost": {
+            "accuracy": 0.34692069118298624,
+            "f1_macro": 0.3468455386596334,
+            "roc_auc_ovr": 0.5153830309374228,
+            "matriz_confusion": [
+              [
+                529,
+                497,
+                475
+              ],
+              [
+                505,
+                537,
+                474
+              ],
+              [
+                510,
+                487,
+                500
+              ]
+            ]
+          },
+          "mlp": {
+            "accuracy": 0.33407177669472754,
+            "f1_macro": 0.33104535045302624,
+            "roc_auc_ovr": 0.4991377291512064,
+            "matriz_confusion": [
+              [
+                548,
+                619,
+                334
+              ],
+              [
+                542,
+                587,
+                387
+              ],
+              [
+                529,
+                595,
+                373
+              ]
+            ]
+          }
+        }
+      },
+      "regresion": {
+        "ganador": "xgboost",
+        "variante_lineal": "ElasticNetCV",
+        "hiperparametros_xgb": {
+          "max_depth": 3,
+          "learning_rate": 0.15,
+          "n_estimators": 200
+        },
+        "ruta_modelo": "modelos_guardados\\audio_tabular\\mejor_reg_instagram_publicaciones.joblib",
+        "val": {
+          "lineal": {
+            "r2": -0.1743928707961293,
+            "rmse": 0.02268905378152367,
+            "mae": 0.01743148075834461,
+            "spearman": -0.018562429973660748
+          },
+          "random_forest": {
+            "r2": -0.12904386893993802,
+            "rmse": 0.022246673952929293,
+            "mae": 0.01702108245217789,
+            "spearman": -0.01416167063742675
+          },
+          "xgboost": {
+            "r2": -0.07050536121392326,
+            "rmse": 0.021662276991941183,
+            "mae": 0.016433723699906665,
+            "spearman": -0.010358679251377765
+          },
+          "mlp": {
+            "r2": -0.17957281766677835,
+            "rmse": 0.022739036536221554,
+            "mae": 0.017429901402971577,
+            "spearman": -0.019037685673601836
+          }
+        },
+        "test": {
+          "lineal": {
+            "r2": -0.14713390373566892,
+            "rmse": 0.022520245540935117,
+            "mae": 0.017268756846202868,
+            "spearman": 0.035855200614865294
+          },
+          "random_forest": {
+            "r2": -0.10026621368425781,
+            "rmse": 0.022055400686106678,
+            "mae": 0.016860129347178753,
+            "spearman": 0.019656028235186265
+          },
+          "xgboost": {
+            "r2": -0.0405188717632341,
+            "rmse": 0.021448209558894125,
+            "mae": 0.016262796847644485,
+            "spearman": 0.007040297955360825
+          },
+          "mlp": {
+            "r2": -0.1555349068638645,
+            "rmse": 0.022602558306883447,
+            "mae": 0.01727913747025441,
+            "spearman": 0.02224671507924405
+          }
+        }
+      },
+      "top_5_features_clf": [
+        {
+          "feature": "antiguedad_meses",
+          "importancia": 0.05148351937532425,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "hora_publicacion",
+          "importancia": 0.04102823883295059,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "follower_count_log",
+          "importancia": 0.03914593905210495,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "has_call_to_action",
+          "importancia": 0.015606752596795559,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "account_type_brand",
+          "importancia": 0.014299621805548668,
+          "metodo": "shap_tree_explainer"
+        }
+      ],
+      "top_5_features_reg": [
+        {
+          "feature": "hora_publicacion",
+          "importancia": 0.0006257797358557582,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "follower_count_log",
+          "importancia": 0.0005383188254199922,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "antiguedad_meses",
+          "importancia": 0.0005147378542460501,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "traffic_source_Reels Feed",
+          "importancia": 0.0004850718250963837,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "has_call_to_action",
+          "importancia": 0.00044542027171701193,
+          "metodo": "shap_tree_explainer"
+        }
+      ],
+      "ejemplos_test": [
+        {
+          "indice_test": 0,
+          "clase_real": 0,
+          "etiqueta_real": "Bajo",
+          "clase_predicha": 1,
+          "etiqueta_predicha": "Medio",
+          "probabilidades": [
+            0.313406,
+            0.367472,
+            0.319122
+          ],
+          "target_regresion": "engagement_rate_log",
+          "valor_regresion_real": 0.012609,
+          "valor_regresion_predicho": 0.039418,
+          "engagement_rate_real_pct": 1.2689,
+          "engagement_rate_predicho_pct": 4.0205
+        },
+        {
+          "indice_test": 4,
+          "clase_real": 1,
+          "etiqueta_real": "Medio",
+          "clase_predicha": 1,
+          "etiqueta_predicha": "Medio",
+          "probabilidades": [
+            0.310704,
+            0.403297,
+            0.285998
+          ],
+          "target_regresion": "engagement_rate_log",
+          "valor_regresion_real": 0.030608,
+          "valor_regresion_predicho": 0.043709,
+          "engagement_rate_real_pct": 3.1081,
+          "engagement_rate_predicho_pct": 4.4679
+        },
+        {
+          "indice_test": 7,
+          "clase_real": 2,
+          "etiqueta_real": "Alto",
+          "clase_predicha": 0,
+          "etiqueta_predicha": "Bajo",
+          "probabilidades": [
+            0.379888,
+            0.293109,
+            0.327003
+          ],
+          "target_regresion": "engagement_rate_log",
+          "valor_regresion_real": 0.152368,
+          "valor_regresion_predicho": 0.037776,
+          "engagement_rate_real_pct": 16.4589,
+          "engagement_rate_predicho_pct": 3.8498
+        }
+      ]
+    },
+    "youtube_publicaciones": {
+      "n_features": 23,
+      "n_train_clf": 36948,
+      "n_train_reg": 39024,
+      "n_val": 9292,
+      "n_test": 9293,
+      "target_regresion": "engagement_rate_log",
+      "clasificacion": {
+        "ganador": "xgboost",
+        "hiperparametros_xgb": {
+          "max_depth": 7,
+          "learning_rate": 0.08,
+          "n_estimators": 200
+        },
+        "ruta_modelo": "modelos_guardados\\audio_tabular\\mejor_clf_youtube_publicaciones.joblib",
+        "val": {
+          "logistic": {
+            "accuracy": 0.480520878174774,
+            "f1_macro": 0.47652861012462266,
+            "roc_auc_ovr": 0.6749383694959278,
+            "matriz_confusion": [
+              [
+                1870,
+                832,
+                375
+              ],
+              [
+                1155,
+                1090,
+                866
+              ],
+              [
+                846,
+                753,
+                1505
+              ]
+            ]
+          },
+          "random_forest": {
+            "accuracy": 0.5193715023676281,
+            "f1_macro": 0.5096227150480273,
+            "roc_auc_ovr": 0.7140284191527103,
+            "matriz_confusion": [
+              [
+                1728,
+                613,
+                736
+              ],
+              [
+                940,
+                1019,
+                1152
+              ],
+              [
+                465,
+                560,
+                2079
+              ]
+            ]
+          },
+          "xgboost": {
+            "accuracy": 0.5304563065002152,
+            "f1_macro": 0.5262984900233331,
+            "roc_auc_ovr": 0.7215424648124301,
+            "matriz_confusion": [
+              [
+                1788,
+                708,
+                581
+              ],
+              [
+                926,
+                1214,
+                971
+              ],
+              [
+                513,
+                664,
+                1927
+              ]
+            ]
+          },
+          "mlp": {
+            "accuracy": 0.509685751183814,
+            "f1_macro": 0.5034458327499723,
+            "roc_auc_ovr": 0.6987736479443538,
+            "matriz_confusion": [
+              [
+                1864,
+                609,
+                604
+              ],
+              [
+                1151,
+                1073,
+                887
+              ],
+              [
+                583,
+                722,
+                1799
+              ]
+            ]
+          }
+        },
+        "test": {
+          "logistic": {
+            "accuracy": 0.47347465834499086,
+            "f1_macro": 0.4691321133659929,
+            "roc_auc_ovr": 0.6723692705995292,
+            "matriz_confusion": [
+              [
+                1857,
+                874,
+                407
+              ],
+              [
+                1144,
+                1053,
+                851
+              ],
+              [
+                830,
+                787,
+                1490
+              ]
+            ]
+          },
+          "random_forest": {
+            "accuracy": 0.5157645539653503,
+            "f1_macro": 0.5043633979125877,
+            "roc_auc_ovr": 0.7149787512769371,
+            "matriz_confusion": [
+              [
+                1719,
+                680,
+                739
+              ],
+              [
+                931,
+                965,
+                1152
+              ],
+              [
+                439,
+                559,
+                2109
+              ]
+            ]
+          },
+          "xgboost": {
+            "accuracy": 0.5300764015925966,
+            "f1_macro": 0.5256929290540513,
+            "roc_auc_ovr": 0.725351063836007,
+            "matriz_confusion": [
+              [
+                1797,
+                748,
+                593
+              ],
+              [
+                874,
+                1202,
+                972
+              ],
+              [
+                500,
+                680,
+                1927
+              ]
+            ]
+          },
+          "mlp": {
+            "accuracy": 0.4991929409232756,
+            "f1_macro": 0.4914688445936817,
+            "roc_auc_ovr": 0.6963484961505069,
+            "matriz_confusion": [
+              [
+                1878,
+                678,
+                582
+              ],
+              [
+                1133,
+                988,
+                927
+              ],
+              [
+                590,
+                744,
+                1773
+              ]
+            ]
+          }
+        }
+      },
+      "regresion": {
+        "ganador": "xgboost",
+        "variante_lineal": "ElasticNetCV",
+        "hiperparametros_xgb": {
+          "max_depth": 7,
+          "learning_rate": 0.08,
+          "n_estimators": 200
+        },
+        "ruta_modelo": "modelos_guardados\\audio_tabular\\mejor_reg_youtube_publicaciones.joblib",
+        "val": {
+          "lineal": {
+            "r2": -0.09487482113572088,
+            "rmse": 0.051230707259490166,
+            "mae": 0.04242520358075536,
+            "spearman": 0.3109013573309111
+          },
+          "random_forest": {
+            "r2": 0.05684746003930785,
+            "rmse": 0.04754874806314906,
+            "mae": 0.038597118472276246,
+            "spearman": 0.43648065550499093
+          },
+          "xgboost": {
+            "r2": 0.0963874846805316,
+            "rmse": 0.04654137781375408,
+            "mae": 0.035940470054595074,
+            "spearman": 0.454882611441795
+          },
+          "mlp": {
+            "r2": 0.05023106148040146,
+            "rmse": 0.04771523844200878,
+            "mae": 0.03812301768942769,
+            "spearman": 0.37141144933085507
+          }
+        },
+        "test": {
+          "lineal": {
+            "r2": -0.09710134572989926,
+            "rmse": 0.05099320489007301,
+            "mae": 0.04240408160850515,
+            "spearman": 0.3265285054544819
+          },
+          "random_forest": {
+            "r2": 0.06023768328462087,
+            "rmse": 0.04719521264999792,
+            "mae": 0.038444414329416296,
+            "spearman": 0.4534704111770434
+          },
+          "xgboost": {
+            "r2": 0.10042425282964351,
+            "rmse": 0.0461750955899455,
+            "mae": 0.035805523332132896,
+            "spearman": 0.46820311624739464
+          },
+          "mlp": {
+            "r2": 0.053821138580258165,
+            "rmse": 0.04735605918788682,
+            "mae": 0.03789505074369837,
+            "spearman": 0.3894979940015838
+          }
+        }
+      },
+      "top_5_features_clf": [
+        {
+          "feature": "hora_publicacion",
+          "importancia": 0.2288518249988556,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "dias_hasta_tendencia",
+          "importancia": 0.18201786279678345,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "cat_Sports",
+          "importancia": 0.11154305934906006,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "antiguedad_meses",
+          "importancia": 0.09915247559547424,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "cat_Howto & Style",
+          "importancia": 0.08512616157531738,
+          "metodo": "shap_tree_explainer"
+        }
+      ],
+      "top_5_features_reg": [
+        {
+          "feature": "dias_hasta_tendencia",
+          "importancia": 0.011785571463406086,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "hora_publicacion",
+          "importancia": 0.011506471782922745,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "cat_Sports",
+          "importancia": 0.006030131131410599,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "antiguedad_meses",
+          "importancia": 0.004819965455681086,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "cat_Music",
+          "importancia": 0.0043929931707680225,
+          "metodo": "shap_tree_explainer"
+        }
+      ],
+      "ejemplos_test": [
+        {
+          "indice_test": 1,
+          "clase_real": 0,
+          "etiqueta_real": "Bajo",
+          "clase_predicha": 0,
+          "etiqueta_predicha": "Bajo",
+          "probabilidades": [
+            0.41772,
+            0.175223,
+            0.407057
+          ],
+          "target_regresion": "engagement_rate_log",
+          "valor_regresion_real": 0.002119,
+          "valor_regresion_predicho": 0.100175,
+          "engagement_rate_real_pct": 0.2121,
+          "engagement_rate_predicho_pct": 10.5365
+        },
+        {
+          "indice_test": 2,
+          "clase_real": 1,
+          "etiqueta_real": "Medio",
+          "clase_predicha": 1,
+          "etiqueta_predicha": "Medio",
+          "probabilidades": [
+            0.056578,
+            0.62708,
+            0.316341
+          ],
+          "target_regresion": "engagement_rate_log",
+          "valor_regresion_real": 0.027403,
+          "valor_regresion_predicho": 0.058011,
+          "engagement_rate_real_pct": 2.7782,
+          "engagement_rate_predicho_pct": 5.9727
+        },
+        {
+          "indice_test": 0,
+          "clase_real": 2,
+          "etiqueta_real": "Alto",
+          "clase_predicha": 2,
+          "etiqueta_predicha": "Alto",
+          "probabilidades": [
+            0.037448,
+            0.398331,
+            0.564222
+          ],
+          "target_regresion": "engagement_rate_log",
+          "valor_regresion_real": 0.07864,
+          "valor_regresion_predicho": 0.076448,
+          "engagement_rate_real_pct": 8.1815,
+          "engagement_rate_predicho_pct": 7.9446
+        }
+      ]
+    },
+    "tiktok_pistas": {
+      "n_features": 22,
+      "n_train_clf": 2199,
+      "n_train_reg": 2253,
+      "n_val": 534,
+      "n_test": 534,
+      "target_regresion": "popularity_log",
+      "clasificacion": {
+        "ganador": "xgboost",
+        "hiperparametros_xgb": {
+          "max_depth": 7,
+          "learning_rate": 0.03,
+          "n_estimators": 200
+        },
+        "ruta_modelo": "modelos_guardados\\audio_tabular\\mejor_clf_tiktok_pistas.joblib",
+        "val": {
+          "logistic": {
+            "accuracy": 0.4700374531835206,
+            "f1_macro": 0.465087387199715,
+            "roc_auc_ovr": 0.6506494102088797,
+            "matriz_confusion": [
+              [
+                94,
+                34,
+                46
+              ],
+              [
+                63,
+                60,
+                53
+              ],
+              [
+                59,
+                28,
+                97
+              ]
+            ]
+          },
+          "random_forest": {
+            "accuracy": 0.5149812734082397,
+            "f1_macro": 0.5102526020654675,
+            "roc_auc_ovr": 0.6939685596344853,
+            "matriz_confusion": [
+              [
+                97,
+                41,
+                36
+              ],
+              [
+                60,
+                67,
+                49
+              ],
+              [
+                33,
+                40,
+                111
+              ]
+            ]
+          },
+          "xgboost": {
+            "accuracy": 0.5299625468164794,
+            "f1_macro": 0.5265766646462157,
+            "roc_auc_ovr": 0.6997159185499985,
+            "matriz_confusion": [
+              [
+                101,
+                39,
+                34
+              ],
+              [
+                54,
+                72,
+                50
+              ],
+              [
+                30,
+                44,
+                110
+              ]
+            ]
+          },
+          "mlp": {
+            "accuracy": 0.48314606741573035,
+            "f1_macro": 0.47962219789035715,
+            "roc_auc_ovr": 0.6675129068039386,
+            "matriz_confusion": [
+              [
+                67,
+                61,
+                46
+              ],
+              [
+                36,
+                87,
+                53
+              ],
+              [
+                32,
+                48,
+                104
+              ]
+            ]
+          }
+        },
+        "test": {
+          "logistic": {
+            "accuracy": 0.5131086142322098,
+            "f1_macro": 0.5050105213007906,
+            "roc_auc_ovr": 0.6800926610766229,
+            "matriz_confusion": [
+              [
+                99,
+                32,
+                45
+              ],
+              [
+                65,
+                61,
+                55
+              ],
+              [
+                36,
+                27,
+                114
+              ]
+            ]
+          },
+          "random_forest": {
+            "accuracy": 0.5187265917602997,
+            "f1_macro": 0.5140899873777337,
+            "roc_auc_ovr": 0.7201102089636396,
+            "matriz_confusion": [
+              [
+                97,
+                50,
+                29
+              ],
+              [
+                54,
+                68,
+                59
+              ],
+              [
+                42,
+                23,
+                112
+              ]
+            ]
+          },
+          "xgboost": {
+            "accuracy": 0.5262172284644194,
+            "f1_macro": 0.5229017447199266,
+            "roc_auc_ovr": 0.7232904335494578,
+            "matriz_confusion": [
+              [
+                92,
+                55,
+                29
+              ],
+              [
+                53,
+                74,
+                54
+              ],
+              [
+                42,
+                20,
+                115
+              ]
+            ]
+          },
+          "mlp": {
+            "accuracy": 0.50187265917603,
+            "f1_macro": 0.49519696330535307,
+            "roc_auc_ovr": 0.6914527023143856,
+            "matriz_confusion": [
+              [
+                62,
+                72,
+                42
+              ],
+              [
+                39,
+                91,
+                51
+              ],
+              [
+                26,
+                36,
+                115
+              ]
+            ]
+          }
+        }
+      },
+      "regresion": {
+        "ganador": "xgboost",
+        "variante_lineal": "RidgeCV",
+        "hiperparametros_xgb": {
+          "max_depth": 3,
+          "learning_rate": 0.08,
+          "n_estimators": 200
+        },
+        "ruta_modelo": "modelos_guardados\\audio_tabular\\mejor_reg_tiktok_pistas.joblib",
+        "val": {
+          "lineal": {
+            "r2": -0.010018730921168784,
+            "rmse": 1.1977711785665932,
+            "mae": 0.6713101250204985,
+            "spearman": 0.2628265332991313
+          },
+          "random_forest": {
+            "r2": 0.11184704939926116,
+            "rmse": 1.1231894775112625,
+            "mae": 0.6232674842418654,
+            "spearman": 0.37975999590466963
+          },
+          "xgboost": {
+            "r2": 0.16610118587244627,
+            "rmse": 1.0883430864378214,
+            "mae": 0.6084355682118842,
+            "spearman": 0.3999631479757349
+          },
+          "mlp": {
+            "r2": -0.03992619603510272,
+            "rmse": 1.2153752941262916,
+            "mae": 0.7347314602407153,
+            "spearman": 0.21615500514870278
+          }
+        },
+        "test": {
+          "lineal": {
+            "r2": -0.013793631602430523,
+            "rmse": 1.2188503763489178,
+            "mae": 0.6762084320646221,
+            "spearman": 0.34714701222498606
+          },
+          "random_forest": {
+            "r2": 0.08815286978046599,
+            "rmse": 1.155943571746828,
+            "mae": 0.6460943769800325,
+            "spearman": 0.38553503964656727
+          },
+          "xgboost": {
+            "r2": 0.11491559727101175,
+            "rmse": 1.138853760408648,
+            "mae": 0.6400449635577048,
+            "spearman": 0.3943476340099876
+          },
+          "mlp": {
+            "r2": -0.061560992328247854,
+            "rmse": 1.247234433374662,
+            "mae": 0.7475438426445153,
+            "spearman": 0.2175715592583839
+          }
+        }
+      },
+      "top_5_features_clf": [
+        {
+          "feature": "antiguedad_meses",
+          "importancia": 0.3056531846523285,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "loudness",
+          "importancia": 0.14280100166797638,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "duration",
+          "importancia": 0.0974927693605423,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "valence",
+          "importancia": 0.08955051004886627,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "tempo",
+          "importancia": 0.08399845659732819,
+          "metodo": "shap_tree_explainer"
+        }
+      ],
+      "top_5_features_reg": [
+        {
+          "feature": "antiguedad_meses",
+          "importancia": 0.14785851538181305,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "loudness",
+          "importancia": 0.10335810482501984,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "valence",
+          "importancia": 0.09310212731361389,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "danceability",
+          "importancia": 0.06392604857683182,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "duration",
+          "importancia": 0.04230252280831337,
+          "metodo": "shap_tree_explainer"
+        }
+      ],
+      "ejemplos_test": [
+        {
+          "indice_test": 2,
+          "clase_real": 0,
+          "etiqueta_real": "Bajo",
+          "clase_predicha": 2,
+          "etiqueta_predicha": "Alto",
+          "probabilidades": [
+            0.183475,
+            0.074375,
+            0.74215
+          ],
+          "target_regresion": "popularity_log",
+          "valor_regresion_real": 3.713572,
+          "valor_regresion_predicho": 4.19165,
+          "popularity_real": 40.0,
+          "popularity_predicha": 65.13
+        },
+        {
+          "indice_test": 0,
+          "clase_real": 1,
+          "etiqueta_real": "Medio",
+          "clase_predicha": 1,
+          "etiqueta_predicha": "Medio",
+          "probabilidades": [
+            0.236343,
+            0.622401,
+            0.141256
+          ],
+          "target_regresion": "popularity_log",
+          "valor_regresion_real": 3.988984,
+          "valor_regresion_predicho": 3.83009,
+          "popularity_real": 53.0,
+          "popularity_predicha": 45.07
+        },
+        {
+          "indice_test": 1,
+          "clase_real": 2,
+          "etiqueta_real": "Alto",
+          "clase_predicha": 0,
+          "etiqueta_predicha": "Bajo",
+          "probabilidades": [
+            0.57229,
+            0.194938,
+            0.232772
+          ],
+          "target_regresion": "popularity_log",
+          "valor_regresion_real": 4.276666,
+          "valor_regresion_predicho": 3.929846,
+          "popularity_real": 71.0,
+          "popularity_predicha": 49.9
+        }
+      ]
+    },
+    "multired_generalizado": {
+      "n_features": 17,
+      "n_train_clf": 18003,
+      "n_train_reg": 18900,
+      "n_val": 4500,
+      "n_test": 4500,
+      "target_regresion": "target_zscore_plataforma",
+      "clasificacion": {
+        "ganador": "xgboost",
+        "hiperparametros_xgb": {
+          "max_depth": 7,
+          "learning_rate": 0.15,
+          "n_estimators": 100
+        },
+        "ruta_modelo": "modelos_guardados\\audio_tabular\\mejor_clf_multired_generalizado.joblib",
+        "val": {
+          "logistic": {
+            "accuracy": 0.36333333333333334,
+            "f1_macro": 0.3497711719518202,
+            "roc_auc_ovr": 0.5573167904735353,
+            "matriz_confusion": [
+              [
+                800,
+                293,
+                410
+              ],
+              [
+                718,
+                290,
+                498
+              ],
+              [
+                648,
+                298,
+                545
+              ]
+            ]
+          },
+          "random_forest": {
+            "accuracy": 0.394,
+            "f1_macro": 0.38949874564081594,
+            "roc_auc_ovr": 0.5878015186127232,
+            "matriz_confusion": [
+              [
+                695,
+                364,
+                444
+              ],
+              [
+                536,
+                417,
+                553
+              ],
+              [
+                485,
+                345,
+                661
+              ]
+            ]
+          },
+          "xgboost": {
+            "accuracy": 0.3993333333333333,
+            "f1_macro": 0.3986118564485068,
+            "roc_auc_ovr": 0.5806198545029152,
+            "matriz_confusion": [
+              [
+                628,
+                420,
+                455
+              ],
+              [
+                500,
+                526,
+                480
+              ],
+              [
+                443,
+                405,
+                643
+              ]
+            ]
+          },
+          "mlp": {
+            "accuracy": 0.3937777777777778,
+            "f1_macro": 0.3805513541759493,
+            "roc_auc_ovr": 0.5819236660673642,
+            "matriz_confusion": [
+              [
+                629,
+                278,
+                596
+              ],
+              [
+                530,
+                319,
+                657
+              ],
+              [
+                414,
+                253,
+                824
+              ]
+            ]
+          }
+        },
+        "test": {
+          "logistic": {
+            "accuracy": 0.36444444444444446,
+            "f1_macro": 0.34945238795437467,
+            "roc_auc_ovr": 0.5449897605803664,
+            "matriz_confusion": [
+              [
+                824,
+                257,
+                427
+              ],
+              [
+                731,
+                288,
+                478
+              ],
+              [
+                672,
+                295,
+                528
+              ]
+            ]
+          },
+          "random_forest": {
+            "accuracy": 0.3933333333333333,
+            "f1_macro": 0.38964953747007636,
+            "roc_auc_ovr": 0.5771702502237339,
+            "matriz_confusion": [
+              [
+                695,
+                361,
+                452
+              ],
+              [
+                547,
+                434,
+                516
+              ],
+              [
+                479,
+                375,
+                641
+              ]
+            ]
+          },
+          "xgboost": {
+            "accuracy": 0.38533333333333336,
+            "f1_macro": 0.3845483350838377,
+            "roc_auc_ovr": 0.565769199088494,
+            "matriz_confusion": [
+              [
+                637,
+                444,
+                427
+              ],
+              [
+                527,
+                491,
+                479
+              ],
+              [
+                417,
+                472,
+                606
+              ]
+            ]
+          },
+          "mlp": {
+            "accuracy": 0.3864444444444444,
+            "f1_macro": 0.3737118291924714,
+            "roc_auc_ovr": 0.5703147244440901,
+            "matriz_confusion": [
+              [
+                652,
+                265,
+                591
+              ],
+              [
+                499,
+                305,
+                693
+              ],
+              [
+                422,
+                291,
+                782
+              ]
+            ]
+          }
+        }
+      },
+      "regresion": {
+        "ganador": "random_forest",
+        "variante_lineal": "ElasticNetCV",
+        "hiperparametros_xgb": {
+          "max_depth": 7,
+          "learning_rate": 0.03,
+          "n_estimators": 100
+        },
+        "ruta_modelo": "modelos_guardados\\audio_tabular\\mejor_reg_multired_generalizado.joblib",
+        "val": {
+          "lineal": {
+            "r2": -0.2247973552928384,
+            "rmse": 1.089391700120261,
+            "mae": 0.8943349964293992,
+            "spearman": 0.09076012796318216
+          },
+          "random_forest": {
+            "r2": -0.16014407357618854,
+            "rmse": 1.0602490819881296,
+            "mae": 0.8592848609932118,
+            "spearman": 0.1630534324834126
+          },
+          "xgboost": {
+            "r2": -0.16647659169246332,
+            "rmse": 1.063138770269911,
+            "mae": 0.8603932165475616,
+            "spearman": 0.15957917332882318
+          },
+          "mlp": {
+            "r2": -0.17527813725833696,
+            "rmse": 1.0671421422938725,
+            "mae": 0.8599248088294569,
+            "spearman": 0.1632327751828378
+          }
+        },
+        "test": {
+          "lineal": {
+            "r2": -0.1831944197248505,
+            "rmse": 1.1291683317192545,
+            "mae": 0.895661184215716,
+            "spearman": 0.0869200151986658
+          },
+          "random_forest": {
+            "r2": -0.10744288267610846,
+            "rmse": 1.0924241724934027,
+            "mae": 0.8581718717051671,
+            "spearman": 0.16318016247686815
+          },
+          "xgboost": {
+            "r2": -0.11429321217569055,
+            "rmse": 1.095797677644095,
+            "mae": 0.8591990257677732,
+            "spearman": 0.16335172113804794
+          },
+          "mlp": {
+            "r2": -0.1447747564543409,
+            "rmse": 1.1106843570758576,
+            "mae": 0.8682193823509343,
+            "spearman": 0.11840769272070606
+          }
+        }
+      },
+      "top_5_features_clf": [
+        {
+          "feature": "antiguedad_meses",
+          "importancia": 0.17670802772045135,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "hora_publicacion",
+          "importancia": 0.11702500283718109,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "duracion_sec",
+          "importancia": 0.10807543247938156,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "cat_Entertainment",
+          "importancia": 0.04658472537994385,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "cat_Beauty Fashion",
+          "importancia": 0.029725605621933937,
+          "metodo": "shap_tree_explainer"
+        }
+      ],
+      "top_5_features_reg": [
+        {
+          "feature": "antiguedad_meses",
+          "importancia": 0.0919801331169601,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "duracion_sec",
+          "importancia": 0.06803432855543624,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "hora_publicacion",
+          "importancia": 0.064002547563028,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "cat_Other",
+          "importancia": 0.03149735710501956,
+          "metodo": "shap_tree_explainer"
+        },
+        {
+          "feature": "cat_Entertainment",
+          "importancia": 0.028510466600727542,
+          "metodo": "shap_tree_explainer"
+        }
+      ],
+      "ejemplos_test": [
+        {
+          "indice_test": 3,
+          "clase_real": 0,
+          "etiqueta_real": "Bajo",
+          "clase_predicha": 0,
+          "etiqueta_predicha": "Bajo",
+          "probabilidades": [
+            0.550469,
+            0.182552,
+            0.266979
+          ],
+          "target_regresion": "target_zscore_plataforma",
+          "valor_regresion_real": -0.906733,
+          "valor_regresion_predicho": 0.504615
+        },
+        {
+          "indice_test": 0,
+          "clase_real": 1,
+          "etiqueta_real": "Medio",
+          "clase_predicha": 1,
+          "etiqueta_predicha": "Medio",
+          "probabilidades": [
+            0.39251,
+            0.397132,
+            0.210358
+          ],
+          "target_regresion": "target_zscore_plataforma",
+          "valor_regresion_real": -0.284361,
+          "valor_regresion_predicho": 0.030946
+        },
+        {
+          "indice_test": 2,
+          "clase_real": 2,
+          "etiqueta_real": "Alto",
+          "clase_predicha": 1,
+          "etiqueta_predicha": "Medio",
+          "probabilidades": [
+            0.39336,
+            0.458883,
+            0.147757
+          ],
+          "target_regresion": "target_zscore_plataforma",
+          "valor_regresion_real": 1.097106,
+          "valor_regresion_predicho": -0.033502
+        }
+      ]
+    }
+  }
+}
