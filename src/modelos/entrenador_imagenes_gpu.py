@@ -22,6 +22,7 @@ from sklearn.metrics import (
     recall_score,
     roc_auc_score,
 )
+from sklearn.model_selection import StratifiedKFold
 import torch
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
@@ -31,15 +32,20 @@ from xgboost import XGBClassifier
 from config import settings
 from src.modelos.calibracion_y_ensamble import (
     ajustar_temperatura_pytorch,
+    aplicar_respaldo_pesos_ensamble,
     aplicar_temperatura,
     buscar_umbral_optimo,
     calcular_brier,
-    calibrar_modelo_isotonic,
+    calibrar_modelo_platt,
     optimizar_pesos_ensamble,
 )
-from src.modelos.red_imagenes_pytorch import CANALES_MAPA_ESPACIAL, RedImagenConvolucionalGMU
+from src.modelos.red_imagenes_pytorch import (
+    CANALES_MAPA_ESPACIAL,
+    ExtractorVisualCongelado,
+    RedImagenConvolucionalGMU,
+)
 from src.preprocesamiento.preparador_imagenes_extremos_gpu import (
-    COLUMNAS_VISUALES_21,
+    COLUMNAS_VISUALES_19,
     DIR_CACHE_IMAGENES,
     DIR_OPT_GPU,
 )
@@ -155,9 +161,9 @@ def cargar_dataset_imagenes(nombre: str, n_pca: int | None = None) -> dict[str, 
     emb_va = ((embs[m_va] - emb_mean) / emb_std).astype(np.float32)
     emb_te = ((embs[m_te] - emb_mean) / emb_std).astype(np.float32)
 
-    x_tab_tr = df.loc[m_tr, COLUMNAS_VISUALES_21].to_numpy(dtype=np.float32)
-    x_tab_va = df.loc[m_va, COLUMNAS_VISUALES_21].to_numpy(dtype=np.float32)
-    x_tab_te = df.loc[m_te, COLUMNAS_VISUALES_21].to_numpy(dtype=np.float32)
+    x_tab_tr = df.loc[m_tr, COLUMNAS_VISUALES_19].to_numpy(dtype=np.float32)
+    x_tab_va = df.loc[m_va, COLUMNAS_VISUALES_19].to_numpy(dtype=np.float32)
+    x_tab_te = df.loc[m_te, COLUMNAS_VISUALES_19].to_numpy(dtype=np.float32)
     y_tr = df.loc[m_tr, "es_viral"].to_numpy(dtype=np.int64)
     y_va = df.loc[m_va, "es_viral"].to_numpy(dtype=np.int64)
     y_te = df.loc[m_te, "es_viral"].to_numpy(dtype=np.int64)
@@ -179,7 +185,7 @@ def cargar_dataset_imagenes(nombre: str, n_pca: int | None = None) -> dict[str, 
 
     if n_pca_eff == 0 or pca is None:
         x_gbdt_tr, x_gbdt_va, x_gbdt_te = x_tab_tr, x_tab_va, x_tab_te
-        cols_gbdt = list(COLUMNAS_VISUALES_21)
+        cols_gbdt = list(COLUMNAS_VISUALES_19)
     else:
         emb_pca_tr = pca.transform(embs[m_tr]).astype(np.float32)
         emb_pca_va = pca.transform(embs[m_va]).astype(np.float32)
@@ -188,14 +194,14 @@ def cargar_dataset_imagenes(nombre: str, n_pca: int | None = None) -> dict[str, 
         x_gbdt_va = np.hstack([x_tab_va, emb_pca_va])
         x_gbdt_te = np.hstack([x_tab_te, emb_pca_te])
         cols_pca = [f"emb_pca_{i:02d}" for i in range(1, n_pca_eff + 1)]
-        cols_gbdt = list(COLUMNAS_VISUALES_21) + cols_pca
+        cols_gbdt = list(COLUMNAS_VISUALES_19) + cols_pca
 
     return {
         "nombre": nombre,
         "auditoria_fuga": auditoria,
         "ruta_pca": str(ruta_pca),
         "n_pca": n_pca_eff,
-        "cols_vis": list(COLUMNAS_VISUALES_21),
+        "cols_vis": list(COLUMNAS_VISUALES_19),
         "cols_gbdt": cols_gbdt,
         "mapas_train": mapas[m_tr],
         "mapas_val": mapas[m_va],
@@ -439,21 +445,52 @@ def _entrenar_un_conjunto(
         p_lgbm_te_r = m_lgbm.predict_proba(x_te_g)[:, 1]
     p_cat_va_r, p_cat_te_r = m_cat.predict_proba(x_va_g)[:, 1], m_cat.predict_proba(x_te_g)[:, 1]
 
-    p_xgb_va_c, p_xgb_te_c, iso_xgb = calibrar_modelo_isotonic(p_xgb_va_r, p_xgb_te_r, y_va)
-    p_lgbm_va_c, p_lgbm_te_c, iso_lgbm = calibrar_modelo_isotonic(p_lgbm_va_r, p_lgbm_te_r, y_va)
-    p_cat_va_c, p_cat_te_c, iso_cat = calibrar_modelo_isotonic(p_cat_va_r, p_cat_te_r, y_va)
+    # Calibracion OOF 5-fold en val para optimizar pesos del ensamble sin sobreajuste
+    skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=settings.SEMILLA_ALEATORIA)
+    p_pt_va_oof = np.empty(len(y_va), dtype=np.float64)
+    p_xgb_va_oof = np.empty(len(y_va), dtype=np.float64)
+    p_lgbm_va_oof = np.empty(len(y_va), dtype=np.float64)
+    p_cat_va_oof = np.empty(len(y_va), dtype=np.float64)
 
-    p_ens_te_raw = 0.25 * (p_pt_te_raw + p_xgb_te_r + p_lgbm_te_r + p_cat_te_r)
-    pesos = optimizar_pesos_ensamble([p_pt_va_cal, p_xgb_va_c, p_lgbm_va_c, p_cat_va_c], y_va)
+    for idx_fit, idx_oof in skf.split(np.zeros(len(y_va)), y_va):
+        temp_k = ajustar_temperatura_pytorch(logits_va[idx_fit], y_va[idx_fit])
+        p_pt_va_oof[idx_oof] = aplicar_temperatura(logits_va[idx_oof], temp_k)
+
+        _, p_xgb_va_oof[idx_oof], _ = calibrar_modelo_platt(
+            p_xgb_va_r[idx_fit], p_xgb_va_r[idx_oof], y_va[idx_fit]
+        )
+        _, p_lgbm_va_oof[idx_oof], _ = calibrar_modelo_platt(
+            p_lgbm_va_r[idx_fit], p_lgbm_va_r[idx_oof], y_va[idx_fit]
+        )
+        _, p_cat_va_oof[idx_oof], _ = calibrar_modelo_platt(
+            p_cat_va_r[idx_fit], p_cat_va_r[idx_oof], y_va[idx_fit]
+        )
+
+    _, p_xgb_te_c, iso_xgb = calibrar_modelo_platt(p_xgb_va_r, p_xgb_te_r, y_va)
+    _, p_lgbm_te_c, iso_lgbm = calibrar_modelo_platt(p_lgbm_va_r, p_lgbm_te_r, y_va)
+    _, p_cat_te_c, iso_cat = calibrar_modelo_platt(p_cat_va_r, p_cat_te_r, y_va)
+
+    lista_oof = [p_pt_va_oof, p_xgb_va_oof, p_lgbm_va_oof, p_cat_va_oof]
+    pesos = optimizar_pesos_ensamble(lista_oof, y_va)
+    pesos = aplicar_respaldo_pesos_ensamble(pesos, lista_oof, y_va)
+    p_ens_te_raw = (
+        pesos[0] * p_pt_te_raw + pesos[1] * p_xgb_te_r + pesos[2] * p_lgbm_te_r + pesos[3] * p_cat_te_r
+    )
     p_ens_va = (
-        pesos[0] * p_pt_va_cal + pesos[1] * p_xgb_va_c + pesos[2] * p_lgbm_va_c + pesos[3] * p_cat_va_c
+        pesos[0] * p_pt_va_oof
+        + pesos[1] * p_xgb_va_oof
+        + pesos[2] * p_lgbm_va_oof
+        + pesos[3] * p_cat_va_oof
     )
     p_ens_te = (
         pesos[0] * p_pt_te_cal + pesos[1] * p_xgb_te_c + pesos[2] * p_lgbm_te_c + pesos[3] * p_cat_te_c
     )
 
     tau_pt = float(buscar_umbral_optimo(p_pt_va_cal, y_va, f1_minimo=0.55)["umbral"])
-    tau_ens = float(buscar_umbral_optimo(p_ens_va, y_va, f1_minimo=0.55)["umbral"])
+    esp_min = 0.72 if nombre == "youtube_imagenes" else 0.0
+    tau_ens = float(
+        buscar_umbral_optimo(p_ens_va, y_va, f1_minimo=0.55, especificidad_minima=esp_min)["umbral"]
+    )
 
     res_pt = _metricas(y_te, p_pt_te_cal, tau_pt)
     res_xgb = _metricas(y_te, p_xgb_te_c, tau_ens)
@@ -471,13 +508,14 @@ def _entrenar_un_conjunto(
     torch.save(
         {
             "arquitectura": "RedImagenConvolucionalGMU",
-            "n_vis": len(COLUMNAS_VISUALES_21),
+            "n_vis": len(COLUMNAS_VISUALES_19),
             "canales_mapa": CANALES_MAPA_ESPACIAL,
             "semillas": list(SEMILLAS_PYTORCH),
             "temperatura": temp,
             "usa_emb_global": True,
             "emb_mean": datos["emb_mean"].astype(np.float32),  # type: ignore[union-attr]
             "emb_std": datos["emb_std"].astype(np.float32),  # type: ignore[union-attr]
+            "proy_espacial": ExtractorVisualCongelado.generar_proy_espacial().detach().cpu(),
             "state_dicts": [m.state_dict() for m in modelos_pt],
         },
         ruta_pt,

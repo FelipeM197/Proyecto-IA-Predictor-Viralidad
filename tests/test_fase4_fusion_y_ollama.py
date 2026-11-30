@@ -548,14 +548,15 @@ def test_generar_ejemplo_descripcion_mock_y_respaldo(monkeypatch: pytest.MonkeyP
         carga_enviada = json.loads(req.data.decode("utf-8"))
         assert carga_enviada.get("format") == ESQUEMA_COPYWRITING_OLLAMA
         assert carga_enviada.get("options") == {
-            "temperature": 0.4,
+            "temperature": 0.2,
             "num_ctx": 2048,
             "num_predict": 320,
         }
         usuario = json.loads(carga_enviada["messages"][1]["content"])
+        assert set(usuario.keys()) == {"plataforma", "borrador_usuario", "datos_obligatorios"}
         assert usuario["plataforma"] == "instagram"
         assert usuario["borrador_usuario"] == "Tutorial rapido de cafe filtrado en casa"
-        assert usuario["genero_musical"] == "indie_alternativo"
+        assert usuario["datos_obligatorios"] == []
         return RespuestaCopyFalsa(
             {
                 "message": {
@@ -663,5 +664,133 @@ def test_inferencia_e2e_con_imagen_real_entrenada() -> None:
     _validar_reporte_base(reporte, ["texto", "imagen"])
     assert "aviso_imagen" not in reporte
     assert "imagen" in reporte["desglose_modalidades"]
+
+
+def test_reparto_tres_modalidades_con_y_sin_desviaciones_imagen() -> None:
+    umbrales = {
+        "audio_canciones": {
+            "loudness": {"p25": -8.0, "p50": -6.0, "p75": -4.0},
+            "tempo": {"p25": 115.0, "p50": 124.0, "p75": 135.0},
+        },
+        "youtube_texto": {
+            "num_palabras": {"p25": 15.0, "p50": 25.0, "p75": 40.0},
+            "num_caracteres": {"p25": 90.0, "p50": 150.0, "p75": 240.0},
+            "longitud_gancho_50": {"p25": 35.0, "p50": 45.0, "p75": 50.0},
+        },
+        "youtube_imagenes": {
+            "brillo_medio": {"p25": 80.0, "p50": 120.0, "p75": 160.0},
+            "nitidez_laplaciano": {"p25": 100.0, "p50": 200.0, "p75": 350.0},
+        },
+    }
+    scores = {"audio": 84.3, "texto": 30.0, "imagen": 51.1}
+
+    _, mejorar_con_desvio = _construir_diagnostico_umbrales(
+        valores_crudos=[
+            ("audio", "audio_canciones", {"loudness": -14.0, "tempo": 90.0}),
+            ("texto", "youtube_texto", {"num_palabras": 4.0, "num_caracteres": 22.0, "longitud_gancho_50": 22.0}),
+            ("imagen", "youtube_imagenes", {"brillo_medio": 45.0, "nitidez_laplaciano": 180.0}),
+        ],
+        umbrales_por_dataset=umbrales,
+        scores_modalidades=scores,
+    )
+    modalidades_con_desvio = [item["modalidad"] for item in mejorar_con_desvio]
+    assert modalidades_con_desvio.count("texto") == 2
+    assert modalidades_con_desvio.count("imagen") == 1
+    assert "audio" not in modalidades_con_desvio
+
+    _, mejorar_sin_desvio = _construir_diagnostico_umbrales(
+        valores_crudos=[
+            ("audio", "audio_canciones", {"loudness": -6.0, "tempo": 124.0}),
+            ("texto", "youtube_texto", {"num_palabras": 4.0, "num_caracteres": 22.0, "longitud_gancho_50": 22.0}),
+            ("imagen", "youtube_imagenes", {"brillo_medio": 120.0, "nitidez_laplaciano": 200.0}),
+        ],
+        umbrales_por_dataset=umbrales,
+        scores_modalidades=scores,
+    )
+    modalidades_sin_desvio = [item["modalidad"] for item in mejorar_sin_desvio]
+    assert modalidades_sin_desvio.count("texto") == 2
+    assert modalidades_sin_desvio.count("imagen") == 1
+    item_imagen = next(item for item in mejorar_sin_desvio if item["modalidad"] == "imagen")
+    assert item_imagen["estado"] == "por_debajo"
+    assert str(item_imagen["detalle"]).strip() != ""
+
+
+def test_generar_ejemplo_descripcion_conserva_precio_y_filtra_meta_texto(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class RespuestaFalsa:
+        def __init__(self, carga: dict) -> None:
+            self._datos = json.dumps(carga).encode("utf-8")
+
+        def read(self) -> bytes:
+            return self._datos
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args) -> None:
+            return None
+
+    reporte = {
+        "plataforma": "instagram",
+        "texto_usuario": "Compra Guitarra $200 #Rock",
+        "genero_musical": "rock_metal",
+    }
+
+    def urlopen_meta_texto(req, timeout=10):
+        carga_enviada = json.loads(req.data.decode("utf-8"))
+        usuario = json.loads(carga_enviada["messages"][1]["content"])
+        assert set(usuario.keys()) == {"plataforma", "borrador_usuario", "datos_obligatorios"}
+        assert "$200" in usuario["datos_obligatorios"]
+        assert "#Rock" in usuario["datos_obligatorios"]
+        return RespuestaFalsa(
+            {
+                "message": {
+                    "content": json.dumps(
+                        {
+                            "titulo_o_gancho": "Aprende como crear un gancho impactante hoy",
+                            "descripcion_optimizada": (
+                                "Aqui tienes una descripcion atractiva con llamado a la accion.\n#Rock"
+                            ),
+                        },
+                        ensure_ascii=False,
+                    )
+                }
+            }
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen_meta_texto)
+    res_filtrado = generar_ejemplo_descripcion(
+        reporte,
+        ["Abre con un gancho directo.", "Amplia la descripcion."],
+    )
+    assert res_filtrado["origen"] == "respaldo_determinista"
+    texto_final_respaldo = f"{res_filtrado['titulo_o_gancho']} {res_filtrado['descripcion_optimizada']}"
+    assert "$200" in texto_final_respaldo
+    assert "gancho impactante" not in texto_final_respaldo.lower()
+
+    def urlopen_copy_valido(req, timeout=10):
+        return RespuestaFalsa(
+            {
+                "message": {
+                    "content": json.dumps(
+                        {
+                            "titulo_o_gancho": "Llévate esta guitarra por $200 hoy mismo",
+                            "descripcion_optimizada": (
+                                "Si buscas sonido potente, esta guitarra es para ti por $200. "
+                                "Escríbeme por mensaje directo. #Rock #Guitarras"
+                            ),
+                        },
+                        ensure_ascii=False,
+                    )
+                }
+            }
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen_copy_valido)
+    res_valido = generar_ejemplo_descripcion(reporte, ["Abre con un gancho directo."])
+    assert res_valido["origen"] == "ollama"
+    assert "$200" in f"{res_valido['titulo_o_gancho']} {res_valido['descripcion_optimizada']}"
+
 
 

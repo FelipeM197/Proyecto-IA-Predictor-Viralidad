@@ -219,16 +219,137 @@ def _agrupar_texto_corto(
     return [hallazgo_descripcion, hallazgo_gancho] + restantes
 
 
+def _respaldo_visual_imagen() -> dict[str, object]:
+    return {
+        "variable": "contraste_centro_borde",
+        "etiqueta": "Iluminacion y contraste de portada",
+        "modalidad": "imagen",
+        "valor_actual": 0.0,
+        "p25": 0.0,
+        "p50": 0.0,
+        "p75": 0.0,
+        "estado": "por_debajo",
+        "desviacion_relativa": 0.5,
+        "detalle": (
+            "Mejora la iluminacion, el contraste del sujeto principal y la "
+            "limpieza visual de la portada para destacar en el feed."
+        ),
+    }
+
+
+def _repartir_cupos_mejorar(
+    mejorar_por_modalidad: dict[str, list[dict[str, object]]],
+    modalidades_activas: list[str],
+    scores_modalidades: dict[str, float] | None,
+    clave_orden_mejorar,
+) -> list[dict[str, object]]:
+    if not modalidades_activas:
+        return []
+
+    scores = scores_modalidades or {}
+    # Orden estable de menor a mayor score para priorizar siempre las modalidades debiles
+    ordenadas = sorted(
+        modalidades_activas,
+        key=lambda mod: (float(scores.get(mod, 50.0)), modalidades_activas.index(mod)),
+    )
+
+    if (
+        "imagen" in ordenadas
+        and float(scores.get("imagen", 50.0)) < 70.0
+        and not mejorar_por_modalidad.get("imagen")
+    ):
+        mejorar_por_modalidad["imagen"] = [_respaldo_visual_imagen()]
+
+    n_mod = len(ordenadas)
+    if n_mod == 1:
+        return mejorar_por_modalidad.get(ordenadas[0], [])[:3]
+
+    if n_mod == 2:
+        m1, m2 = ordenadas
+        s1 = float(scores.get(m1, 50.0))
+        s2 = float(scores.get(m2, 50.0))
+        if s1 < 70.0 and s2 >= 70.0:
+            cupos = {m1: 2, m2: 1}
+        else:
+            combinados = sorted(
+                mejorar_por_modalidad.get(m1, []) + mejorar_por_modalidad.get(m2, []),
+                key=clave_orden_mejorar,
+            )
+            return combinados[:3]
+    else:
+        m1, m2, m3 = ordenadas[:3]
+        debiles = [m for m in (m1, m2, m3) if float(scores.get(m, 50.0)) < 70.0]
+        if len(debiles) == 3:
+            cupos = {m1: 1, m2: 1, m3: 1}
+        elif len(debiles) == 2:
+            cupos = {m1: 2, m2: 1, m3: 0}
+        elif len(debiles) == 1:
+            siguiente = next(
+                (m for m in (m2, m3) if mejorar_por_modalidad.get(m)),
+                m2,
+            )
+            cupos = {m1: 2, siguiente: 1}
+        else:
+            combinados = sorted(
+                sum((mejorar_por_modalidad.get(m, []) for m in ordenadas), []),
+                key=clave_orden_mejorar,
+            )
+            return combinados[:3]
+
+    seleccion: list[dict[str, object]] = []
+    usados: set[tuple[str, str]] = set()
+    for mod in ordenadas:
+        cantidad = cupos.get(mod, 0)
+        if cantidad <= 0:
+            continue
+        for item in mejorar_por_modalidad.get(mod, [])[:cantidad]:
+            clave = (str(item.get("modalidad", "")), str(item.get("variable", "")))
+            if clave not in usados:
+                seleccion.append(item)
+                usados.add(clave)
+
+    if len(seleccion) < 3:
+        for mod in ordenadas:
+            if cupos.get(mod, 0) <= 0:
+                continue
+            for item in mejorar_por_modalidad.get(mod, []):
+                if len(seleccion) >= 3:
+                    break
+                clave = (str(item.get("modalidad", "")), str(item.get("variable", "")))
+                if clave not in usados:
+                    seleccion.append(item)
+                    usados.add(clave)
+
+    if len(seleccion) < 3:
+        for mod in ordenadas:
+            for item in mejorar_por_modalidad.get(mod, []):
+                if len(seleccion) >= 3:
+                    break
+                clave = (str(item.get("modalidad", "")), str(item.get("variable", "")))
+                if clave not in usados:
+                    seleccion.append(item)
+                    usados.add(clave)
+
+    return seleccion[:3]
+
+
 def _construir_diagnostico_umbrales(
     valores_crudos: list[tuple[str, str, dict[str, float]]],
     umbrales_por_dataset: dict[str, dict[str, dict[str, float]]],
     scores_modalidades: dict[str, float] | None = None,
 ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
     favor: list[dict[str, object]] = []
-    mejorar_por_modalidad: dict[str, list[dict[str, object]]] = {"audio": [], "texto": []}
+    mejorar_por_modalidad: dict[str, list[dict[str, object]]] = {
+        "audio": [],
+        "texto": [],
+        "imagen": [],
+    }
+    modalidades_presentes: list[str] = []
     score_audio = scores_modalidades.get("audio") if scores_modalidades else None
 
     for modalidad, nombre_dataset, mapa_valores in valores_crudos:
+        if modalidad not in modalidades_presentes:
+            modalidades_presentes.append(modalidad)
         referencias = umbrales_por_dataset.get(nombre_dataset, {})
         num_palabras = mapa_valores.get("num_palabras")
 
@@ -299,26 +420,18 @@ def _construir_diagnostico_umbrales(
         0 if r["variable"] in VARIABLES_PRIORITARIAS else 1,
         -float(r["desviacion_relativa"]),
     )
-    mejorar_audio = sorted(mejorar_por_modalidad.get("audio", []), key=clave_orden_mejorar)
+    mejorar_por_modalidad["audio"] = sorted(mejorar_por_modalidad.get("audio", []), key=clave_orden_mejorar)
     mejorar_texto = sorted(mejorar_por_modalidad.get("texto", []), key=clave_orden_mejorar)
-    mejorar_texto = _agrupar_texto_corto(mejorar_texto)
+    mejorar_por_modalidad["texto"] = _agrupar_texto_corto(mejorar_texto)
+    mejorar_por_modalidad["imagen"] = sorted(mejorar_por_modalidad.get("imagen", []), key=clave_orden_mejorar)
 
-    score_texto = scores_modalidades.get("texto") if scores_modalidades else None
-    if score_audio is not None and score_texto is not None:
-        if score_texto < 40.0 and score_audio >= 70.0:
-            seleccion = mejorar_texto[:2] + mejorar_audio[:1]
-            if len(seleccion) < 3:
-                seleccion.extend(mejorar_texto[2 : 2 + (3 - len(seleccion))])
-            return favor[:3], seleccion[:3]
-        if score_audio < 40.0 and score_texto >= 70.0:
-            seleccion = mejorar_audio[:2] + mejorar_texto[:1]
-            if len(seleccion) < 3:
-                restantes = mejorar_audio[2:] + mejorar_texto[1:]
-                seleccion.extend(restantes[: 3 - len(seleccion)])
-            return favor[:3], seleccion[:3]
-
-    mejorar = sorted(mejorar_audio + mejorar_texto, key=clave_orden_mejorar)
-    return favor[:3], mejorar[:3]
+    seleccion = _repartir_cupos_mejorar(
+        mejorar_por_modalidad=mejorar_por_modalidad,
+        modalidades_activas=modalidades_presentes,
+        scores_modalidades=scores_modalidades,
+        clave_orden_mejorar=clave_orden_mejorar,
+    )
+    return favor[:3], seleccion[:3]
 
 
 class MotorInferenciaMultimodal:
@@ -665,9 +778,16 @@ class MotorInferenciaMultimodal:
             }
             score_audio = scores_modalidades.get("audio")
             score_texto = scores_modalidades.get("texto")
+            score_imagen = scores_modalidades.get("imagen")
+            imagen_debil = score_imagen is not None and score_imagen < 70.0
             if score_texto is not None and score_audio is not None and score_texto < 40.0 and score_audio >= 70.0:
-                items_texto = [item for item in top_mejorar if item.get("modalidad") == "texto"][:2]
-                top_mejorar = ([registro_silencio] + items_texto)[:3]
+                if imagen_debil:
+                    items_texto = [item for item in top_mejorar if item.get("modalidad") == "texto"][:1]
+                    items_imagen = [item for item in top_mejorar if item.get("modalidad") == "imagen"][:1]
+                    top_mejorar = ([registro_silencio] + items_texto + items_imagen)[:3]
+                else:
+                    items_texto = [item for item in top_mejorar if item.get("modalidad") == "texto"][:2]
+                    top_mejorar = ([registro_silencio] + items_texto)[:3]
             else:
                 top_mejorar = [registro_silencio] + [
                     item for item in top_mejorar if item.get("variable") != "silencio_inicial_sec"

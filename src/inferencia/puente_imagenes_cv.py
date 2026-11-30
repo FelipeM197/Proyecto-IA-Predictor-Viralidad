@@ -17,9 +17,9 @@ from src.modelos.red_imagenes_pytorch import (
 )
 from src.preprocesamiento.preparador_imagenes_extremos_gpu import (
     COLUMNAS_ACCIONABLES_IMAGEN,
-    COLUMNAS_VISUALES_21,
+    COLUMNAS_VISUALES_19,
     DIR_OPT_GPU,
-    extraer_21_features_y_phash,
+    extraer_19_features_y_phash,
 )
 
 PLATAFORMAS_IMAGEN = ("youtube", "tiktok", "instagram", "multired")
@@ -37,7 +37,11 @@ def modelos_imagen_disponibles(plataforma: str, dir_modelos: Path = DIR_OPT_GPU)
         ruta_pesos / f"pca_emb_{plat}_imagenes.joblib",
         ruta_pesos / f"red_pytorch_{plat}_imagenes.pt",
     )
-    return all(archivo.is_file() for archivo in archivos)
+    if all(archivo.is_file() for archivo in archivos):
+        return True
+    if plat == "instagram":
+        return modelos_imagen_disponibles("multired", dir_modelos=ruta_base)
+    return False
 
 
 def _leer_bytes_imagen(imagen: str | Path | bytes) -> bytes:
@@ -50,7 +54,13 @@ def _leer_bytes_imagen(imagen: str | Path | bytes) -> bytes:
 
 
 class EvaluadorImagenCV:
-    """Gestiona la carga perezosa de la rama visual y su inferencia calibrada."""
+    """Gestiona la carga perezosa de la rama visual y su inferencia calibrada.
+
+    Nota operativa: el conjunto instagram_imagenes empareja imagenes y metricas por
+    _score_cal, lo que impone un techo sintetico (AUC ~0.64). Por ello, en produccion
+    las solicitudes para instagram se enrutan hacia multired_imagenes (AUC ~0.744) si
+    esta disponible, reservando instagram_imagenes para auditoria experimental.
+    """
 
     def __init__(self, dir_modelos: Path = DIR_OPT_GPU) -> None:
         self.dir_modelos = Path(dir_modelos)
@@ -58,9 +68,14 @@ class EvaluadorImagenCV:
         self._extractor: ExtractorVisualCongelado | None = None
         self._paquetes: dict[str, dict[str, object]] = {}
 
-    def _obtener_extractor(self) -> ExtractorVisualCongelado:
+    def _obtener_extractor(self, proy_espacial: torch.Tensor | None = None) -> ExtractorVisualCongelado:
         if self._extractor is None:
-            self._extractor = ExtractorVisualCongelado(dispositivo=self.dispositivo)
+            self._extractor = ExtractorVisualCongelado(
+                dispositivo=self.dispositivo,
+                proy_espacial=proy_espacial,
+            )
+        elif proy_espacial is not None:
+            self._extractor.cargar_proy_espacial(proy_espacial)
         return self._extractor
 
     def _cargar_plataforma(self, plataforma: str) -> dict[str, object]:
@@ -81,7 +96,7 @@ class EvaluadorImagenCV:
             weights_only=False,
         )
 
-        n_vis = int(ckpt.get("n_vis", len(COLUMNAS_VISUALES_21)))
+        n_vis = int(ckpt.get("n_vis", len(COLUMNAS_VISUALES_19)))
         canales = int(ckpt.get("canales_mapa", CANALES_MAPA_ESPACIAL))
         modelos_pt: list[RedImagenConvolucionalGMU] = []
         for estado in ckpt["state_dicts"]:
@@ -100,19 +115,33 @@ class EvaluadorImagenCV:
             "usa_emb_global": bool(ckpt.get("usa_emb_global", False)),
             "emb_mean": ckpt.get("emb_mean"),
             "emb_std": ckpt.get("emb_std"),
+            "proy_espacial": ckpt.get("proy_espacial"),
         }
         self._paquetes[plat] = paquete
         return paquete
 
-    def predecir(self, imagen: str | Path | bytes, plataforma: str = "youtube") -> dict[str, object]:
+    def _resolver_plataforma(self, plataforma: str, solo_auditoria: bool = False) -> str:
         plat = str(plataforma).strip().lower()
-        paquete = self._cargar_plataforma(plat)
+        if plat == "instagram" and not solo_auditoria:
+            if modelos_imagen_disponibles("multired", dir_modelos=self.dir_modelos):
+                return "multired"
+        return plat
+
+    def predecir(
+        self,
+        imagen: str | Path | bytes,
+        plataforma: str = "youtube",
+        solo_auditoria: bool = False,
+    ) -> dict[str, object]:
+        plat = str(plataforma).strip().lower()
+        plat_modelo = self._resolver_plataforma(plat, solo_auditoria=solo_auditoria)
+        paquete = self._cargar_plataforma(plat_modelo)
 
         datos_bytes = _leer_bytes_imagen(imagen)
-        extraido = extraer_21_features_y_phash(datos_bytes)
+        extraido = extraer_19_features_y_phash(datos_bytes)
         if extraido is None:
-            raise ValueError("No fue posible decodificar la imagen ni extraer sus 21 variables visuales.")
-        feats_21, img_224, phash = extraido
+            raise ValueError("No fue posible decodificar la imagen ni extraer sus 19 variables visuales.")
+        feats_19, img_224, phash = extraido
 
         paquete_q: dict[str, object] = paquete["quantile"]  # type: ignore[assignment]
         cols_q: list[str] = list(paquete_q["columnas"])  # type: ignore[index]
@@ -122,7 +151,7 @@ class EvaluadorImagenCV:
         vector_w = np.array(
             [
                 [
-                    float(np.clip(feats_21[c], float(lim_inf[c]), float(lim_sup[c])))
+                    float(np.clip(feats_19.get(c, 0.0), float(lim_inf[c]), float(lim_sup[c])))
                     for c in cols_q
                 ]
             ],
@@ -130,7 +159,11 @@ class EvaluadorImagenCV:
         )
         x_tab_np = paquete_q["transformador"].transform(vector_w).astype(np.float32)  # type: ignore[attr-defined]
 
-        mapa_32, emb_960 = self._obtener_extractor().extraer_imagen_bgr(img_224)
+        proy_ckpt = paquete.get("proy_espacial")
+        extractor = self._obtener_extractor(
+            proy_espacial=proy_ckpt if isinstance(proy_ckpt, torch.Tensor) else None
+        )
+        mapa_32, emb_960 = extractor.extraer_imagen_bgr(img_224)
         mapa_t = torch.from_numpy(mapa_32.astype(np.float32)[None, ...]).to(self.dispositivo)
         x_tab_t = torch.from_numpy(x_tab_np).to(self.dispositivo)
 
@@ -182,7 +215,7 @@ class EvaluadorImagenCV:
         )
         umbral_tau = float(ensamble.get("umbral_tau", 0.5))  # type: ignore[arg-type]
         variables_accionables = {
-            col: round(float(feats_21[col]), 4) for col in COLUMNAS_ACCIONABLES_IMAGEN
+            col: round(float(feats_19[col]), 4) for col in COLUMNAS_ACCIONABLES_IMAGEN
         }
 
         return {
@@ -193,7 +226,7 @@ class EvaluadorImagenCV:
             "umbral_tau": round(umbral_tau, 4),
             "es_viral_predicho": bool(prob >= umbral_tau),
             "phash": phash,
-            "caracteristicas": feats_21,
+            "caracteristicas": feats_19,
             "variables_accionables": variables_accionables,
         }
 
@@ -205,6 +238,7 @@ def predecir_imagen_cv(
     imagen: str | Path | bytes,
     plataforma: str = "youtube",
     dir_modelos: Path = DIR_OPT_GPU,
+    solo_auditoria: bool = False,
 ) -> dict[str, object]:
     """Punto de entrada unificado para puntuar una portada o miniatura con el ensamble visual."""
     clave = Path(dir_modelos).resolve()
@@ -212,5 +246,5 @@ def predecir_imagen_cv(
     if evaluador is None:
         evaluador = EvaluadorImagenCV(dir_modelos=clave)
         _EVALUADORES_CACHE[clave] = evaluador
-    return evaluador.predecir(imagen=imagen, plataforma=plataforma)
+    return evaluador.predecir(imagen=imagen, plataforma=plataforma, solo_auditoria=solo_auditoria)
 

@@ -5,148 +5,148 @@
     "youtube_imagenes": {
       "arquitectura_pytorch": "RedImagenConvolucionalGMU",
       "backbone_congelado": "MobileNetV3-Large (IMAGENET1K_V1)",
-      "n_train": 2429,
-      "n_val": 530,
-      "n_test": 528,
+      "n_train": 1844,
+      "n_val": 462,
+      "n_test": 460,
       "n_pca": 64,
       "epocas_promedio_pytorch": 16.3,
-      "temperatura_pytorch": 1.074158,
-      "umbral_tau_pytorch": 0.49,
-      "umbral_tau_ensamble": 0.53,
+      "temperatura_pytorch": 1.082671,
+      "umbral_tau_pytorch": 0.54,
+      "umbral_tau_ensamble": 0.57,
       "auditoria_fuga": {
         "fuga_id_pct": 0.0,
         "fuga_phash_pct": 0.0,
         "fuga_grupo_pct": 0.0
       },
       "pesos_ensamble": {
-        "pytorch": 0.4128,
-        "xgboost": 0.1241,
-        "lightgbm": 0.4172,
-        "catboost": 0.046
+        "pytorch": 0.6701,
+        "xgboost": 0.3299,
+        "lightgbm": 0.0,
+        "catboost": 0.0
       },
       "calibracion_brier_test": {
-        "pytorch_antes": 0.140765,
-        "pytorch_despues": 0.140915,
-        "ensamble_antes": 0.142179,
-        "ensamble_despues": 0.140332
+        "pytorch_antes": 0.1895,
+        "pytorch_despues": 0.189056,
+        "ensamble_antes": 0.190333,
+        "ensamble_despues": 0.190008
       },
       "test": {
         "pytorch": {
-          "accuracy": 0.799242,
-          "f1_score": 0.869136,
-          "roc_auc": 0.845398,
-          "log_loss": 0.43735,
-          "brier_score": 0.140915,
-          "precision": 0.812933,
-          "recall": 0.933687,
+          "accuracy": 0.723913,
+          "f1_score": 0.740286,
+          "roc_auc": 0.796049,
+          "log_loss": 0.556265,
+          "brier_score": 0.189056,
+          "precision": 0.698842,
+          "recall": 0.786957,
           "matriz_confusion": [
             [
-              70,
-              81
+              152,
+              78
             ],
             [
-              25,
-              352
+              49,
+              181
             ]
           ]
         },
         "xgboost": {
-          "accuracy": 0.778409,
-          "f1_score": 0.855734,
-          "roc_auc": 0.828289,
-          "log_loss": 0.452526,
-          "brier_score": 0.147539,
-          "precision": 0.799539,
-          "recall": 0.920424,
+          "accuracy": 0.665217,
+          "f1_score": 0.65625,
+          "roc_auc": 0.742401,
+          "log_loss": 0.600091,
+          "brier_score": 0.207906,
+          "precision": 0.674312,
+          "recall": 0.63913,
           "matriz_confusion": [
             [
-              64,
-              87
+              159,
+              71
             ],
             [
-              30,
-              347
+              83,
+              147
             ]
           ]
         },
         "lightgbm": {
-          "accuracy": 0.782197,
-          "f1_score": 0.859585,
-          "roc_auc": 0.809888,
-          "log_loss": 0.457723,
-          "brier_score": 0.148663,
-          "precision": 0.79638,
-          "recall": 0.933687,
+          "accuracy": 0.663043,
+          "f1_score": 0.651685,
+          "roc_auc": 0.73983,
+          "log_loss": 0.604053,
+          "brier_score": 0.209242,
+          "precision": 0.674419,
+          "recall": 0.630435,
           "matriz_confusion": [
             [
-              61,
-              90
+              160,
+              70
             ],
             [
-              25,
-              352
+              85,
+              145
             ]
           ]
         },
         "catboost": {
-          "accuracy": 0.776515,
-          "f1_score": 0.848718,
-          "roc_auc": 0.818873,
-          "log_loss": 0.460121,
-          "brier_score": 0.151502,
-          "precision": 0.82134,
-          "recall": 0.877984,
+          "accuracy": 0.634783,
+          "f1_score": 0.614679,
+          "roc_auc": 0.706805,
+          "log_loss": 0.624755,
+          "brier_score": 0.21894,
+          "precision": 0.650485,
+          "recall": 0.582609,
           "matriz_confusion": [
             [
-              79,
+              158,
               72
             ],
             [
-              46,
-              331
+              96,
+              134
             ]
           ]
         },
         "ensamble": {
-          "accuracy": 0.804924,
-          "f1_score": 0.872367,
-          "roc_auc": 0.84921,
-          "log_loss": 0.436174,
-          "brier_score": 0.140332,
-          "precision": 0.818605,
-          "recall": 0.933687,
+          "accuracy": 0.7,
+          "f1_score": 0.705128,
+          "roc_auc": 0.793686,
+          "log_loss": 0.559342,
+          "brier_score": 0.190008,
+          "precision": 0.693277,
+          "recall": 0.717391,
           "matriz_confusion": [
             [
-              73,
-              78
+              157,
+              73
             ],
             [
-              25,
-              352
+              65,
+              165
             ]
           ]
         }
       },
       "top_5_factores": [
         {
-          "feature": "emb_pca_02",
-          "importancia": 0.37323
+          "feature": "nitidez_laplaciano",
+          "importancia": 0.456161
         },
         {
           "feature": "emb_pca_04",
-          "importancia": 0.336015
+          "importancia": 0.228258
         },
         {
-          "feature": "emb_pca_06",
-          "importancia": 0.312218
+          "feature": "emb_pca_02",
+          "importancia": 0.19132
+        },
+        {
+          "feature": "emb_pca_09",
+          "importancia": 0.182241
         },
         {
           "feature": "brillo_std",
-          "importancia": 0.195533
-        },
-        {
-          "feature": "emb_pca_05",
-          "importancia": 0.194679
+          "importancia": 0.168507
         }
       ],
       "rutas_artefactos": {
@@ -158,148 +158,148 @@
     "tiktok_imagenes": {
       "arquitectura_pytorch": "RedImagenConvolucionalGMU",
       "backbone_congelado": "MobileNetV3-Large (IMAGENET1K_V1)",
-      "n_train": 2105,
-      "n_val": 440,
-      "n_test": 206,
+      "n_train": 2427,
+      "n_val": 607,
+      "n_test": 607,
       "n_pca": 64,
-      "epocas_promedio_pytorch": 17.7,
-      "temperatura_pytorch": 1.047097,
-      "umbral_tau_pytorch": 0.42,
-      "umbral_tau_ensamble": 0.47,
+      "epocas_promedio_pytorch": 16.7,
+      "temperatura_pytorch": 1.220059,
+      "umbral_tau_pytorch": 0.38,
+      "umbral_tau_ensamble": 0.43,
       "auditoria_fuga": {
         "fuga_id_pct": 0.0,
         "fuga_phash_pct": 0.0,
         "fuga_grupo_pct": 0.0
       },
       "pesos_ensamble": {
-        "pytorch": 0.2239,
-        "xgboost": 0.152,
+        "pytorch": 0.6857,
+        "xgboost": 0.3143,
         "lightgbm": 0.0,
-        "catboost": 0.6241
+        "catboost": 0.0
       },
       "calibracion_brier_test": {
-        "pytorch_antes": 0.201663,
-        "pytorch_despues": 0.20078,
-        "ensamble_antes": 0.202396,
-        "ensamble_despues": 0.21356
+        "pytorch_antes": 0.213036,
+        "pytorch_despues": 0.210695,
+        "ensamble_antes": 0.208668,
+        "ensamble_despues": 0.208085
       },
       "test": {
         "pytorch": {
-          "accuracy": 0.674757,
-          "f1_score": 0.702222,
-          "roc_auc": 0.764706,
-          "log_loss": 0.584056,
-          "brier_score": 0.20078,
-          "precision": 0.652893,
-          "recall": 0.759615,
+          "accuracy": 0.678748,
+          "f1_score": 0.712813,
+          "roc_auc": 0.728717,
+          "log_loss": 0.608192,
+          "brier_score": 0.210695,
+          "precision": 0.633508,
+          "recall": 0.814815,
           "matriz_confusion": [
             [
-              60,
-              42
+              170,
+              140
             ],
             [
-              25,
-              79
+              55,
+              242
             ]
           ]
         },
         "xgboost": {
-          "accuracy": 0.674757,
-          "f1_score": 0.691244,
-          "roc_auc": 0.725019,
-          "log_loss": 0.627425,
-          "brier_score": 0.218549,
-          "precision": 0.663717,
-          "recall": 0.721154,
+          "accuracy": 0.649094,
+          "f1_score": 0.692641,
+          "roc_auc": 0.718442,
+          "log_loss": 0.616783,
+          "brier_score": 0.214216,
+          "precision": 0.606061,
+          "recall": 0.808081,
           "matriz_confusion": [
             [
-              64,
-              38
+              154,
+              156
             ],
             [
-              29,
-              75
+              57,
+              240
             ]
           ]
         },
         "lightgbm": {
-          "accuracy": 0.645631,
-          "f1_score": 0.675556,
-          "roc_auc": 0.723511,
-          "log_loss": 0.683561,
-          "brier_score": 0.221067,
-          "precision": 0.628099,
-          "recall": 0.730769,
+          "accuracy": 0.630972,
+          "f1_score": 0.675362,
+          "roc_auc": 0.716661,
+          "log_loss": 0.618705,
+          "brier_score": 0.214817,
+          "precision": 0.592875,
+          "recall": 0.784512,
           "matriz_confusion": [
             [
-              57,
-              45
+              150,
+              160
             ],
             [
-              28,
-              76
+              64,
+              233
             ]
           ]
         },
         "catboost": {
-          "accuracy": 0.645631,
-          "f1_score": 0.650718,
-          "roc_auc": 0.708286,
-          "log_loss": 0.756749,
-          "brier_score": 0.229206,
-          "precision": 0.647619,
-          "recall": 0.653846,
+          "accuracy": 0.655684,
+          "f1_score": 0.695779,
+          "roc_auc": 0.714217,
+          "log_loss": 0.621648,
+          "brier_score": 0.216069,
+          "precision": 0.612821,
+          "recall": 0.804714,
           "matriz_confusion": [
             [
-              65,
-              37
+              159,
+              151
             ],
             [
-              36,
-              68
+              58,
+              239
             ]
           ]
         },
         "ensamble": {
-          "accuracy": 0.674757,
-          "f1_score": 0.696833,
-          "roc_auc": 0.736897,
-          "log_loss": 0.618333,
-          "brier_score": 0.21356,
-          "precision": 0.65812,
-          "recall": 0.740385,
+          "accuracy": 0.675453,
+          "f1_score": 0.700152,
+          "roc_auc": 0.735158,
+          "log_loss": 0.603062,
+          "brier_score": 0.208085,
+          "precision": 0.638889,
+          "recall": 0.774411,
           "matriz_confusion": [
             [
-              62,
-              40
+              180,
+              130
             ],
             [
-              27,
-              77
+              67,
+              230
             ]
           ]
         }
       },
       "top_5_factores": [
         {
-          "feature": "emb_pca_02",
-          "importancia": 0.2555
-        },
-        {
           "feature": "emb_pca_01",
-          "importancia": 0.212909
+          "importancia": 0.27514
         },
         {
-          "feature": "emb_pca_10",
-          "importancia": 0.15603
+          "feature": "emb_pca_02",
+          "importancia": 0.246597
         },
         {
-          "feature": "densidad_bordes_canny",
-          "importancia": 0.145051
+          "feature": "relacion_aspecto",
+          "importancia": 0.17538
         },
         {
-          "feature": "emb_pca_09",
-          "importancia": 0.132019
+          "feature": "emb_pca_41",
+          "importancia": 0.163533
+        },
+        {
+          "feature": "emb_pca_33",
+          "importancia": 0.147504
         }
       ],
       "rutas_artefactos": {
@@ -311,148 +311,148 @@
     "instagram_imagenes": {
       "arquitectura_pytorch": "RedImagenConvolucionalGMU",
       "backbone_congelado": "MobileNetV3-Large (IMAGENET1K_V1)",
-      "n_train": 2625,
+      "n_train": 2500,
       "n_val": 562,
       "n_test": 562,
-      "n_pca": 64,
-      "epocas_promedio_pytorch": 17.0,
-      "temperatura_pytorch": 1.182302,
-      "umbral_tau_pytorch": 0.49,
-      "umbral_tau_ensamble": 0.45,
+      "n_pca": 32,
+      "epocas_promedio_pytorch": 16.0,
+      "temperatura_pytorch": 1.647933,
+      "umbral_tau_pytorch": 0.51,
+      "umbral_tau_ensamble": 0.52,
       "auditoria_fuga": {
         "fuga_id_pct": 0.0,
         "fuga_phash_pct": 0.0,
         "fuga_grupo_pct": 0.0
       },
       "pesos_ensamble": {
-        "pytorch": 0.0,
-        "xgboost": 0.1491,
-        "lightgbm": 0.1904,
-        "catboost": 0.6605
+        "pytorch": 0.1911,
+        "xgboost": 0.2316,
+        "lightgbm": 0.5773,
+        "catboost": 0.0
       },
       "calibracion_brier_test": {
-        "pytorch_antes": 0.247178,
-        "pytorch_despues": 0.245068,
-        "ensamble_antes": 0.2354,
-        "ensamble_despues": 0.241676
+        "pytorch_antes": 0.252456,
+        "pytorch_despues": 0.247394,
+        "ensamble_antes": 0.235814,
+        "ensamble_despues": 0.236701
       },
       "test": {
         "pytorch": {
-          "accuracy": 0.553381,
-          "f1_score": 0.527307,
-          "roc_auc": 0.590549,
-          "log_loss": 0.682896,
-          "brier_score": 0.245068,
-          "precision": 0.566802,
-          "recall": 0.492958,
+          "accuracy": 0.560498,
+          "f1_score": 0.564374,
+          "roc_auc": 0.568818,
+          "log_loss": 0.687931,
+          "brier_score": 0.247394,
+          "precision": 0.547945,
+          "recall": 0.581818,
           "matriz_confusion": [
             [
-              171,
-              107
+              155,
+              132
             ],
             [
-              144,
-              140
+              115,
+              160
             ]
           ]
         },
         "xgboost": {
-          "accuracy": 0.604982,
-          "f1_score": 0.622449,
-          "roc_auc": 0.628375,
-          "log_loss": 0.679684,
-          "brier_score": 0.243376,
-          "precision": 0.601974,
-          "recall": 0.644366,
+          "accuracy": 0.581851,
+          "f1_score": 0.547206,
+          "roc_auc": 0.632968,
+          "log_loss": 0.665583,
+          "brier_score": 0.236577,
+          "precision": 0.581967,
+          "recall": 0.516364,
           "matriz_confusion": [
             [
-              157,
-              121
+              185,
+              102
             ],
             [
-              101,
-              183
+              133,
+              142
             ]
           ]
         },
         "lightgbm": {
-          "accuracy": 0.594306,
-          "f1_score": 0.610922,
-          "roc_auc": 0.63429,
-          "log_loss": 0.679808,
-          "brier_score": 0.242802,
-          "precision": 0.592715,
-          "recall": 0.630282,
+          "accuracy": 0.576512,
+          "f1_score": 0.544061,
+          "roc_auc": 0.640938,
+          "log_loss": 0.662887,
+          "brier_score": 0.235265,
+          "precision": 0.574899,
+          "recall": 0.516364,
           "matriz_confusion": [
             [
-              155,
-              123
+              182,
+              105
             ],
             [
-              105,
-              179
+              133,
+              142
             ]
           ]
         },
         "catboost": {
-          "accuracy": 0.585409,
-          "f1_score": 0.601709,
-          "roc_auc": 0.628565,
-          "log_loss": 0.682672,
-          "brier_score": 0.244325,
-          "precision": 0.584718,
-          "recall": 0.619718,
+          "accuracy": 0.603203,
+          "f1_score": 0.56699,
+          "roc_auc": 0.650998,
+          "log_loss": 0.662532,
+          "brier_score": 0.235031,
+          "precision": 0.608333,
+          "recall": 0.530909,
           "matriz_confusion": [
             [
-              153,
-              125
+              193,
+              94
             ],
             [
-              108,
-              176
+              129,
+              146
             ]
           ]
         },
         "ensamble": {
-          "accuracy": 0.594306,
-          "f1_score": 0.601399,
-          "roc_auc": 0.637109,
-          "log_loss": 0.676389,
-          "brier_score": 0.241676,
-          "precision": 0.597222,
-          "recall": 0.605634,
+          "accuracy": 0.576512,
+          "f1_score": 0.544061,
+          "roc_auc": 0.63554,
+          "log_loss": 0.665942,
+          "brier_score": 0.236701,
+          "precision": 0.574899,
+          "recall": 0.516364,
           "matriz_confusion": [
             [
-              162,
-              116
+              182,
+              105
             ],
             [
-              112,
-              172
+              133,
+              142
             ]
           ]
         }
       },
       "top_5_factores": [
         {
-          "feature": "nitidez_laplaciano",
-          "importancia": 0.190515
+          "feature": "brillo_std",
+          "importancia": 0.133691
         },
         {
           "feature": "contraste_centro_borde",
-          "importancia": 0.133383
+          "importancia": 0.13302
         },
         {
-          "feature": "brillo_std",
-          "importancia": 0.094384
+          "feature": "saturacion_media",
+          "importancia": 0.106424
         },
         {
-          "feature": "temperatura_color",
-          "importancia": 0.065236
+          "feature": "densidad_bordes_canny",
+          "importancia": 0.085093
         },
         {
-          "feature": "emb_pca_10",
-          "importancia": 0.063968
+          "feature": "nitidez_laplaciano",
+          "importancia": 0.064194
         }
       ],
       "rutas_artefactos": {
@@ -464,13 +464,13 @@
     "multired_imagenes": {
       "arquitectura_pytorch": "RedImagenConvolucionalGMU",
       "backbone_congelado": "MobileNetV3-Large (IMAGENET1K_V1)",
-      "n_train": 6315,
-      "n_val": 1320,
-      "n_test": 618,
+      "n_train": 5532,
+      "n_val": 1386,
+      "n_test": 1380,
       "n_pca": 64,
-      "epocas_promedio_pytorch": 17.3,
-      "temperatura_pytorch": 0.941292,
-      "umbral_tau_pytorch": 0.5,
+      "epocas_promedio_pytorch": 17.0,
+      "temperatura_pytorch": 1.259607,
+      "umbral_tau_pytorch": 0.53,
       "umbral_tau_ensamble": 0.49,
       "auditoria_fuga": {
         "fuga_id_pct": 0.0,
@@ -478,134 +478,134 @@
         "fuga_grupo_pct": 0.0
       },
       "pesos_ensamble": {
-        "pytorch": 0.4693,
-        "xgboost": 0.2905,
+        "pytorch": 0.5215,
+        "xgboost": 0.0,
         "lightgbm": 0.0,
-        "catboost": 0.2402
+        "catboost": 0.4785
       },
       "calibracion_brier_test": {
-        "pytorch_antes": 0.201947,
-        "pytorch_despues": 0.202165,
-        "ensamble_antes": 0.204265,
-        "ensamble_despues": 0.201068
+        "pytorch_antes": 0.225286,
+        "pytorch_despues": 0.224284,
+        "ensamble_antes": 0.222684,
+        "ensamble_despues": 0.223063
       },
       "test": {
         "pytorch": {
-          "accuracy": 0.665049,
-          "f1_score": 0.703863,
-          "roc_auc": 0.741612,
-          "log_loss": 0.583712,
-          "brier_score": 0.202165,
-          "precision": 0.698864,
-          "recall": 0.708934,
+          "accuracy": 0.633333,
+          "f1_score": 0.616667,
+          "roc_auc": 0.684292,
+          "log_loss": 0.638947,
+          "brier_score": 0.224284,
+          "precision": 0.636933,
+          "recall": 0.597651,
           "matriz_confusion": [
             [
-              165,
-              106
+              467,
+              232
             ],
             [
-              101,
-              246
+              274,
+              407
             ]
           ]
         },
         "xgboost": {
-          "accuracy": 0.665049,
-          "f1_score": 0.714483,
-          "roc_auc": 0.719334,
-          "log_loss": 0.609032,
-          "brier_score": 0.212114,
-          "precision": 0.685185,
-          "recall": 0.746398,
+          "accuracy": 0.606522,
+          "f1_score": 0.617875,
+          "roc_auc": 0.652537,
+          "log_loss": 0.653242,
+          "brier_score": 0.231196,
+          "precision": 0.593243,
+          "recall": 0.64464,
           "matriz_confusion": [
             [
-              152,
-              119
+              398,
+              301
             ],
             [
-              88,
-              259
+              242,
+              439
             ]
           ]
         },
         "lightgbm": {
-          "accuracy": 0.640777,
-          "f1_score": 0.701613,
-          "roc_auc": 0.711534,
-          "log_loss": 0.633447,
-          "brier_score": 0.214659,
-          "precision": 0.657431,
-          "recall": 0.752161,
+          "accuracy": 0.6,
+          "f1_score": 0.610719,
+          "roc_auc": 0.657268,
+          "log_loss": 0.651418,
+          "brier_score": 0.23018,
+          "precision": 0.587517,
+          "recall": 0.63583,
           "matriz_confusion": [
             [
-              135,
-              136
+              395,
+              304
             ],
             [
-              86,
-              261
+              248,
+              433
             ]
           ]
         },
         "catboost": {
-          "accuracy": 0.661812,
-          "f1_score": 0.719463,
-          "roc_auc": 0.72581,
-          "log_loss": 0.6229,
-          "brier_score": 0.210644,
-          "precision": 0.673367,
-          "recall": 0.772334,
+          "accuracy": 0.612319,
+          "f1_score": 0.622442,
+          "roc_auc": 0.661787,
+          "log_loss": 0.648219,
+          "brier_score": 0.228966,
+          "precision": 0.599185,
+          "recall": 0.647577,
           "matriz_confusion": [
             [
-              141,
-              130
+              404,
+              295
             ],
             [
-              79,
-              268
+              240,
+              441
             ]
           ]
         },
         "ensamble": {
-          "accuracy": 0.66343,
-          "f1_score": 0.711911,
-          "roc_auc": 0.744303,
-          "log_loss": 0.581679,
-          "brier_score": 0.201068,
-          "precision": 0.685333,
-          "recall": 0.740634,
+          "accuracy": 0.631159,
+          "f1_score": 0.647751,
+          "roc_auc": 0.689867,
+          "log_loss": 0.636388,
+          "brier_score": 0.223063,
+          "precision": 0.612565,
+          "recall": 0.687225,
           "matriz_confusion": [
             [
-              153,
-              118
+              403,
+              296
             ],
             [
-              90,
-              257
+              213,
+              468
             ]
           ]
         }
       },
       "top_5_factores": [
         {
-          "feature": "emb_pca_10",
-          "importancia": 0.209509
-        },
-        {
-          "feature": "alto_px",
-          "importancia": 0.201858
-        },
-        {
           "feature": "nitidez_laplaciano",
-          "importancia": 0.168549
+          "importancia": 0.207466
         },
         {
-          "feature": "contraste_centro_borde",
-          "importancia": 0.134966
+          "feature": "emb_pca_10",
+          "importancia": 0.15929
+        },
+        {
+          "feature": "emb_pca_02",
+          "importancia": 0.141909
+        },
+        {
+          "feature": "brillo_std",
+          "importancia": 0.135053
         },
         {
           "feature": "emb_pca_05",
-          "importancia": 0.128539
+          "importancia": 0.101451
         }
       ],
       "rutas_artefactos": {

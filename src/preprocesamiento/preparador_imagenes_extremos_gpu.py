@@ -19,7 +19,7 @@ import pyarrow.parquet as pq
 import requests
 from huggingface_hub import HfApi, hf_hub_download
 from requests.adapters import HTTPAdapter
-from sklearn.model_selection import GroupShuffleSplit
+from sklearn.model_selection import StratifiedGroupKFold
 from sklearn.preprocessing import QuantileTransformer
 
 from config import settings
@@ -43,9 +43,7 @@ DIR_CACHE_HF_TMP = Path("/tmp/hf_extremos_img_cache")
 DIR_OPT_GPU = settings.MODELOS_DIR / "optimizado_gpu"
 RUTA_UMBRALES_IMAGENES = DIR_OPT_GPU / "umbrales_virales_imagenes.json"
 
-COLUMNAS_VISUALES_21 = [
-    "ancho_px",
-    "alto_px",
+COLUMNAS_VISUALES_19 = [
     "relacion_aspecto",
     "brillo_medio",
     "brillo_std",
@@ -66,6 +64,7 @@ COLUMNAS_VISUALES_21 = [
     "area_rostros_ratio",
     "densidad_texto_imagen",
 ]
+COLUMNAS_VISUALES = COLUMNAS_VISUALES_19
 
 COLUMNAS_ACCIONABLES_IMAGEN = [
     "brillo_medio",
@@ -120,10 +119,10 @@ def calcular_phash(gris_224: np.ndarray) -> str:
     return f"{valor:016x}"
 
 
-def extraer_21_features_y_phash(
+def extraer_19_features_y_phash(
     datos_img: bytes,
 ) -> tuple[dict[str, float], np.ndarray, str] | None:
-    """Decodifica imagen en memoria y extrae 21 variables visuales, tensor 224x224 BGR y phash."""
+    """Decodifica imagen en memoria y extrae 19 variables visuales, tensor 224x224 BGR y phash."""
     feats_base = extraer_caracteristicas_bytes(datos_img)
     if feats_base is None:
         return None
@@ -134,30 +133,34 @@ def extraer_21_features_y_phash(
     img_224 = cv2.resize(img, TAMANO_OBJETIVO, interpolation=cv2.INTER_AREA)
     gris_224 = cv2.cvtColor(img_224, cv2.COLOR_BGR2GRAY)
 
-    feats_21 = {col: float(feats_base[col]) for col in COLUMNAS_VISUALES_21[:-1]}
-    feats_21["densidad_texto_imagen"] = calcular_densidad_texto_imagen(gris_224)
-    return feats_21, img_224, calcular_phash(gris_224)
+    feats_19 = {col: float(feats_base[col]) for col in COLUMNAS_VISUALES_19[:-1]}
+    feats_19["densidad_texto_imagen"] = calcular_densidad_texto_imagen(gris_224)
+    return feats_19, img_224, calcular_phash(gris_224)
 
 
-def _dividir_por_grupo_70_15_15(
-    df: pd.DataFrame, col_grupo: str, semilla: int = settings.SEMILLA_ALEATORIA
+def _dividir_estratificado_grupos_6folds(
+    df: pd.DataFrame,
+    col_grupo: str,
+    col_objetivo: str = "es_viral",
+    semilla: int = settings.SEMILLA_ALEATORIA,
 ) -> pd.DataFrame:
-    """Asigna particion train/val/test agrupada sin interseccion de autores o canales."""
+    """Asigna 4 folds a train, 1 a val y 1 a test sin cruce de grupos y estratificado."""
     df_g = df.copy().reset_index(drop=True)
     df_g[col_grupo] = df_g[col_grupo].fillna("anonimo").astype(str).str.strip()
     df_g.loc[df_g[col_grupo] == "", col_grupo] = "anonimo"
 
-    gss1 = GroupShuffleSplit(n_splits=1, test_size=0.30, random_state=semilla)
-    idx_train, idx_temp = next(gss1.split(df_g, groups=df_g[col_grupo]))
-
-    df_temp = df_g.iloc[idx_temp].reset_index(drop=True)
-    gss2 = GroupShuffleSplit(n_splits=1, test_size=0.50, random_state=semilla + 1)
-    idx_val_rel, idx_test_rel = next(gss2.split(df_temp, groups=df_temp[col_grupo]))
+    sgkf = StratifiedGroupKFold(n_splits=6, shuffle=True, random_state=semilla)
+    y = df_g[col_objetivo].to_numpy(dtype=np.int64)
+    grupos = df_g[col_grupo].to_numpy()
 
     particiones = np.empty(len(df_g), dtype=object)
-    particiones[idx_train] = "train"
-    particiones[idx_temp[idx_val_rel]] = "val"
-    particiones[idx_temp[idx_test_rel]] = "test"
+    for fold, (_, idx_fold) in enumerate(sgkf.split(df_g, y=y, groups=grupos)):
+        if fold < 4:
+            particiones[idx_fold] = "train"
+        elif fold == 4:
+            particiones[idx_fold] = "val"
+        else:
+            particiones[idx_fold] = "test"
     df_g["particion"] = particiones
 
     g_tr = set(df_g.loc[df_g["particion"] == "train", col_grupo])
@@ -167,31 +170,83 @@ def _dividir_por_grupo_70_15_15(
     return df_g
 
 
-def _aplicar_corte_extremos_sin_fuga(
-    df_particionado: pd.DataFrame,
-    objetivo_total: int,
+def _seleccionar_extremos_candidatos(
+    df: pd.DataFrame,
+    cupo_neg: int,
+    cupo_pos: int,
     semilla: int = settings.SEMILLA_ALEATORIA,
 ) -> pd.DataFrame:
-    """Calcula P25 y P75 de engagement_rate solo en train y filtra el 50% extremo."""
-    er_train = df_particionado.loc[df_particionado["particion"] == "train", "engagement_rate"]
-    p25 = float(er_train.quantile(0.25))
-    p75 = float(er_train.quantile(0.75))
+    """Filtra el 50% extremo de engagement_rate (P25 y P75) y muestrea candidatos por clase."""
+    p25 = float(df["engagement_rate"].quantile(0.25))
+    p75 = float(df["engagement_rate"].quantile(0.75))
 
-    df_ext = df_particionado.loc[
-        (df_particionado["engagement_rate"] <= p25) | (df_particionado["engagement_rate"] >= p75)
+    df_ext = df.loc[
+        (df["engagement_rate"] <= p25) | (df["engagement_rate"] >= p75)
     ].copy()
     df_ext["es_viral"] = (df_ext["engagement_rate"] >= p75).astype(np.int64)
 
-    proporciones = {"train": 0.70, "val": 0.15, "test": 0.15}
-    partes: list[pd.DataFrame] = []
-    for i, (part, prop) in enumerate(proporciones.items()):
-        sub = df_ext.loc[df_ext["particion"] == part]
-        # Pedimos 25% extra de candidatos para compensar enlaces caidos sin perder balance
-        cupo = int(round(objetivo_total * prop * 1.25))
-        if len(sub) > cupo:
-            sub = sub.sample(n=cupo, random_state=semilla + i)
-        partes.append(sub)
-    return pd.concat(partes, ignore_index=True)
+    neg = df_ext.loc[df_ext["es_viral"] == 0]
+    pos = df_ext.loc[df_ext["es_viral"] == 1]
+    if len(neg) > cupo_neg:
+        neg = neg.sample(n=cupo_neg, random_state=semilla)
+    if len(pos) > cupo_pos:
+        pos = pos.sample(n=cupo_pos, random_state=semilla + 1)
+    return pd.concat([neg, pos], ignore_index=True)
+
+
+def _deduplicar_antes_de_split(
+    df: pd.DataFrame, imgs: list[np.ndarray]
+) -> tuple[pd.DataFrame, list[np.ndarray]]:
+    """Conserva la primera aparicion de cada id y phash antes de dividir particiones."""
+    ids_vistos: set[str] = set()
+    phashes_vistos: set[str] = set()
+    indices_validos: list[int] = []
+
+    for idx, fila in df.reset_index(drop=True).iterrows():
+        vid = str(fila["id"])
+        ph = str(fila["phash"])
+        if vid in ids_vistos or ph in phashes_vistos:
+            continue
+        ids_vistos.add(vid)
+        phashes_vistos.add(ph)
+        indices_validos.append(int(idx))
+
+    df_limpio = df.iloc[indices_validos].reset_index(drop=True)
+    imgs_limpias = [imgs[i] for i in indices_validos]
+    return df_limpio, imgs_limpias
+
+
+def _equilibrar_clases_por_particion(
+    df: pd.DataFrame,
+    imgs: list[np.ndarray],
+    tolerancia: float = 0.05,
+    semilla: int = settings.SEMILLA_ALEATORIA,
+) -> tuple[pd.DataFrame, list[np.ndarray]]:
+    """Submuestrea la clase mayoritaria a 50/50 en cada particion si el desbalance supera la tolerancia."""
+    rng = np.random.default_rng(semilla)
+    indices_finales: list[int] = []
+
+    for part in ("train", "val", "test"):
+        idx_neg = np.where(((df["particion"] == part) & (df["es_viral"] == 0)).to_numpy())[0]
+        idx_pos = np.where(((df["particion"] == part) & (df["es_viral"] == 1)).to_numpy())[0]
+        n_neg, n_pos = len(idx_neg), len(idx_pos)
+        n_tot = n_neg + n_pos
+        if n_tot == 0:
+            continue
+
+        if abs(n_neg - n_pos) / float(n_tot) > tolerancia:
+            n_min = min(n_neg, n_pos)
+            if n_neg > n_min:
+                idx_neg = rng.choice(idx_neg, size=n_min, replace=False)
+            if n_pos > n_min:
+                idx_pos = rng.choice(idx_pos, size=n_min, replace=False)
+
+        elegidos = np.sort(np.concatenate([idx_neg, idx_pos]))
+        indices_finales.extend(int(i) for i in elegidos)
+
+    df_bal = df.iloc[indices_finales].reset_index(drop=True)
+    imgs_bal = [imgs[i] for i in indices_finales]
+    return df_bal, imgs_bal
 
 
 def _inferir_backbone_lotes(
@@ -258,7 +313,7 @@ def _ajustar_winsor_y_quantile(
 
     lim_inf: dict[str, float] = {}
     lim_sup: dict[str, float] = {}
-    for col in COLUMNAS_VISUALES_21:
+    for col in COLUMNAS_VISUALES_19:
         serie_tr = df_t.loc[mask_tr, col].to_numpy(dtype=np.float64)
         q_low = float(np.quantile(serie_tr, settings.PERCENTIL_INFERIOR_OUTLIERS))
         q_high = float(np.quantile(serie_tr, settings.PERCENTIL_SUPERIOR_OUTLIERS))
@@ -272,15 +327,15 @@ def _ajustar_winsor_y_quantile(
         output_distribution="normal",
         random_state=settings.SEMILLA_ALEATORIA,
     )
-    qt.fit(df_t.loc[mask_tr, COLUMNAS_VISUALES_21].to_numpy(dtype=np.float64))
-    df_t[COLUMNAS_VISUALES_21] = qt.transform(
-        df_t[COLUMNAS_VISUALES_21].to_numpy(dtype=np.float64)
+    qt.fit(df_t.loc[mask_tr, COLUMNAS_VISUALES_19].to_numpy(dtype=np.float64))
+    df_t[COLUMNAS_VISUALES_19] = qt.transform(
+        df_t[COLUMNAS_VISUALES_19].to_numpy(dtype=np.float64)
     ).astype(np.float64)
 
     ruta_quantile.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(
         {
-            "columnas": list(COLUMNAS_VISUALES_21),
+            "columnas": list(COLUMNAS_VISUALES_19),
             "limites_inf": lim_inf,
             "limites_sup": lim_sup,
             "transformador": qt,
@@ -333,8 +388,10 @@ def _descargar_y_procesar_youtube(
     df = df.drop_duplicates(subset=["thumbnail_link"]).reset_index(drop=True)
     df["engagement_rate"] = ((df["likes"] + df["comment_count"]) / df["views"]).clip(0.0, 1.0)
 
-    df_part = _dividir_por_grupo_70_15_15(df, "channel_title")
-    df_cands = _aplicar_corte_extremos_sin_fuga(df_part, objetivo_total=objetivo)
+    cupo_pos = int(round((objetivo / 2.0) * 1.25))
+    # Margen mayor en negativos para compensar enlaces caidos de videos con bajo engagement
+    cupo_neg = int(round((objetivo / 2.0) * 1.60))
+    df_cands = _seleccionar_extremos_candidatos(df, cupo_neg=cupo_neg, cupo_pos=cupo_pos)
 
     sesion = requests.Session()
     adaptador = HTTPAdapter(pool_connections=max_workers + 16, pool_maxsize=max_workers + 16)
@@ -347,7 +404,7 @@ def _descargar_y_procesar_youtube(
             r = sesion.get(url, timeout=TIMEOUT_HTTP_SEC)
             if r.status_code != 200 or len(r.content) < MIN_BYTES_IMAGEN:
                 return None
-            return extraer_21_features_y_phash(r.content)
+            return extraer_19_features_y_phash(r.content)
         except Exception:
             return None
 
@@ -369,7 +426,6 @@ def _descargar_y_procesar_youtube(
                     "id": str(fila["video_id"]),
                     "phash": ph,
                     "grupo_autor": str(fila["channel_title"]),
-                    "particion": str(fila["particion"]),
                     "es_viral": int(fila["es_viral"]),
                 }
                 reg.update(feats)
@@ -379,6 +435,9 @@ def _descargar_y_procesar_youtube(
         sesion.close()
 
     df_ok = pd.DataFrame(filas_ok)
+    df_ok, imgs_ok = _deduplicar_antes_de_split(df_ok, imgs_ok)
+    df_ok = _dividir_estratificado_grupos_6folds(df_ok, "grupo_autor", "es_viral")
+    df_ok, imgs_ok = _equilibrar_clases_por_particion(df_ok, imgs_ok, tolerancia=0.05)
     mapas, embs = _inferir_backbone_lotes(extractor, imgs_ok)
     return _deduplicar_y_asegurar_cero_fuga(df_ok, mapas, embs)
 
@@ -427,8 +486,8 @@ def _descargar_y_procesar_tiktok(
     ).clip(0.0, 1.0)
     df_meta = df_meta[df_meta["views"] >= settings.MIN_VIEWS].reset_index(drop=True)
 
-    df_part = _dividir_por_grupo_70_15_15(df_meta, "creator")
-    df_cands = _aplicar_corte_extremos_sin_fuga(df_part, objetivo_total=objetivo)
+    cupo_clase = int(round((objetivo / 2.0) * 1.50))
+    df_cands = _seleccionar_extremos_candidatos(df_meta, cupo_neg=cupo_clase, cupo_pos=cupo_clase)
 
     def _bajar_frame(ruta_repo: str) -> tuple[dict[str, float], np.ndarray, str] | None:
         url = f"https://huggingface.co/datasets/{REPO_TK_HF}/resolve/main/{ruta_repo}"
@@ -440,7 +499,7 @@ def _descargar_y_procesar_tiktok(
             )
             if proc.returncode != 0 or len(proc.stdout) < MIN_BYTES_IMAGEN:
                 return None
-            return extraer_21_features_y_phash(proc.stdout)
+            return extraer_19_features_y_phash(proc.stdout)
         except Exception:
             return None
 
@@ -461,7 +520,6 @@ def _descargar_y_procesar_tiktok(
                 "id": str(fila["video_id"]),
                 "phash": ph,
                 "grupo_autor": str(fila["creator"]),
-                "particion": str(fila["particion"]),
                 "es_viral": int(fila["es_viral"]),
             }
             reg.update(feats)
@@ -469,6 +527,8 @@ def _descargar_y_procesar_tiktok(
             imgs_ok.append(img_224)
 
     df_ok = pd.DataFrame(filas_ok)
+    df_ok, imgs_ok = _deduplicar_antes_de_split(df_ok, imgs_ok)
+    df_ok = _dividir_estratificado_grupos_6folds(df_ok, "grupo_autor", "es_viral")
     mapas, embs = _inferir_backbone_lotes(extractor, imgs_ok)
     return _deduplicar_y_asegurar_cero_fuga(df_ok, mapas, embs)
 
@@ -476,6 +536,7 @@ def _descargar_y_procesar_tiktok(
 def _descargar_y_procesar_instagram(
     extractor: ExtractorVisualCongelado, objetivo: int = 3000, max_workers: int = 8
 ) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]:
+    """Prepara instagram_imagenes; el emparejamiento por _score_cal tiene un techo sintetico (AUC ~0.64)."""
     ruta_ig_meta = settings.DATOS_CRUDOS_DIR / "instagram" / "instagram_posts_35k_captions.parquet"
     df_meta = pd.read_parquet(
         ruta_ig_meta,
@@ -487,8 +548,9 @@ def _descargar_y_procesar_instagram(
         (pd.to_numeric(df_meta["likes"]) + pd.to_numeric(df_meta["comments"])) / df_meta["followers"]
     ).clip(0.0, 1.0)
 
-    df_part = _dividir_por_grupo_70_15_15(df_meta, "username")
-    df_cands = _aplicar_corte_extremos_sin_fuga(df_part, objetivo_total=objetivo)
+    cupo_clase = int(round((objetivo / 2.0) * 1.25))
+    df_cands = _seleccionar_extremos_candidatos(df_meta, cupo_neg=cupo_clase, cupo_pos=cupo_clase)
+    df_cands = _dividir_estratificado_grupos_6folds(df_cands, "username", "es_viral")
 
     api = HfApi()
     shards = sorted(
@@ -518,7 +580,7 @@ def _descargar_y_procesar_instagram(
                     pares = list(zip(tab["item_id"], tab["image"]))
                     with ThreadPoolExecutor(max_workers=max_workers) as pool:
                         futs = [
-                            (iid, pool.submit(extraer_21_features_y_phash, im.get("bytes") if isinstance(im, dict) else b""))
+                            (iid, pool.submit(extraer_19_features_y_phash, im.get("bytes") if isinstance(im, dict) else b""))
                             for iid, im in pares
                         ]
                         for iid, fut in futs:
@@ -600,7 +662,7 @@ def _descargar_y_procesar_instagram(
                 "particion": part,
                 "es_viral": int(fila_m["es_viral"]),
             }
-            for col in COLUMNAS_VISUALES_21:
+            for col in COLUMNAS_VISUALES_19:
                 reg[col] = float(fila_i[col])
             filas_finales.append(reg)
             imgs_finales.append(imgs_crudo[int(fila_i["_idx_orig"])])

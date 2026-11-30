@@ -355,6 +355,53 @@ _HASHTAGS_POR_GENERO: dict[str, tuple[str, str]] = {
 }
 
 
+_PATRON_DATOS_OBLIGATORIOS = re.compile(
+    r"\$\s?\d+(?:[.,]\d+)?"
+    r"|\b\d+(?:[.,]\d+)?\s?(?:USD|EUR)\b"
+    r"|\b(?:USD|EUR)\s?\d+(?:[.,]\d+)?\b"
+    r"|#\w+"
+    r"|\b\d+(?:[.,]\d+)?%?\b",
+    re.IGNORECASE,
+)
+
+_FRASES_META_COPYWRITING = (
+    "gancho impactante",
+    "descripcion atractiva",
+    "descripción atractiva",
+    "llamado a la accion",
+    "llamado a la acción",
+    "crear un gancho",
+    "como crear un gancho",
+    "cómo crear un gancho",
+)
+
+
+def _extraer_datos_obligatorios(borrador: str) -> list[str]:
+    encontrados: list[str] = []
+    vistos: set[str] = set()
+    for coincidencia in _PATRON_DATOS_OBLIGATORIOS.finditer(borrador):
+        dato = coincidencia.group(0).strip()
+        clave = dato.lower()
+        if dato and clave not in vistos:
+            vistos.add(clave)
+            encontrados.append(dato)
+    return encontrados
+
+
+def _copy_valido(titulo: str, descripcion: str, datos_obligatorios: list[str]) -> bool:
+    texto_completo = f"{titulo}\n{descripcion}"
+    texto_lower = texto_completo.lower()
+    if any(frase in texto_lower for frase in _FRASES_META_COPYWRITING):
+        return False
+    for dato in datos_obligatorios:
+        if dato.startswith("#"):
+            if dato.lower() not in texto_lower:
+                return False
+        elif dato not in texto_completo:
+            return False
+    return True
+
+
 def _hashtags_respaldo(plataforma: str, genero: str) -> tuple[str, str]:
     if genero in _HASHTAGS_POR_GENERO:
         return _HASHTAGS_POR_GENERO[genero]
@@ -385,6 +432,7 @@ def generar_ejemplo_descripcion(
     timeout_sec: float = settings.OLLAMA_TIMEOUT_SEC,
 ) -> dict[str, object]:
     """Genera un titulo/gancho y una descripcion optimizada a partir del borrador o titulo de pista."""
+    del recomendaciones
     borrador = str(reporte.get("texto_usuario") or "").strip()
     titulo_pista = str(reporte.get("titulo_pista") or "").strip()
     base_texto = borrador or titulo_pista
@@ -402,26 +450,26 @@ def generar_ejemplo_descripcion(
 
     plataforma = str(reporte.get("plataforma", "youtube")).strip().lower()
     genero = str(reporte.get("genero_musical") or "").strip()
-    desglose = reporte.get("desglose_modalidades")
-    tiene_audio = isinstance(desglose, dict) and "audio" in desglose
+    datos_obligatorios = _extraer_datos_obligatorios(base_texto)
 
     entrada: dict[str, object] = {
         "plataforma": plataforma,
         "borrador_usuario": base_texto,
-        "recomendaciones": [str(r).strip() for r in recomendaciones[:3] if str(r).strip()],
+        "datos_obligatorios": datos_obligatorios,
     }
-    if genero and (tiene_audio or genero != "otros"):
-        entrada["genero_musical"] = genero
 
     prompt_sistema = (
-        "Eres un redactor creativo especializado en redes sociales (YouTube, TikTok e Instagram).\n\n"
-        "Recibiras un objeto JSON con `plataforma`, `borrador_usuario`, `recomendaciones` (las 3 mejoras clave del editor) "
-        "y opcionalmente `genero_musical`.\n\n"
+        "Eres un creador de contenido y redactor para redes sociales (YouTube, TikTok e Instagram).\n\n"
+        "Recibiras un JSON con `plataforma`, `borrador_usuario` y `datos_obligatorios`.\n\n"
         "Reglas obligatorias:\n"
-        "1. Devuelve unicamente el JSON exigido por el esquema (`titulo_o_gancho` y `descripcion_optimizada`).\n"
-        "2. Reescribe el borrador real del usuario aplicando las recomendaciones recibidas, sin inventar datos falsos ni agregar emojis.\n"
-        "3. `titulo_o_gancho` debe ser un gancho inicial llamativo y directo en espanol.\n"
-        "4. `descripcion_optimizada` debe tener un cuerpo natural acorde a la extension de la plataforma, un llamado a la accion al final y entre 2 y 4 hashtags relevantes."
+        "1. Devuelve unicamente el JSON del esquema (`titulo_o_gancho` y `descripcion_optimizada`), sin texto extra ni emojis.\n"
+        "2. Escribe directamente para el publico final en espanol natural usando tuteo consistente (\"tú\", \"tu\", \"te\").\n"
+        "3. Incluye literalmente cada elemento de `datos_obligatorios` (precios, cifras y hashtags) y el producto o tema real del borrador.\n"
+        "4. Habla exclusivamente del tema u oferta del borrador con un tono directo de red social y cierra con una invitacion breve a comentar o escribir.\n\n"
+        "Ejemplo de referencia:\n"
+        "Entrada: {\"plataforma\": \"instagram\", \"borrador_usuario\": \"Vendo bici de ruta $350 #Ciclismo\", \"datos_obligatorios\": [\"$350\", \"#Ciclismo\"]}\n"
+        "Salida: {\"titulo_o_gancho\": \"Llévate esta bici de ruta lista para rodar por $350\", "
+        "\"descripcion_optimizada\": \"Si buscas velocidad y ligereza, esta bici de ruta es para ti por $350. Escríbeme si quieres verla hoy mismo. #Ciclismo #BicicletaDeRuta\"}"
     )
 
     base = host.rstrip("/")
@@ -434,7 +482,7 @@ def generar_ejemplo_descripcion(
         ],
         "stream": False,
         "options": {
-            "temperature": 0.4,
+            "temperature": 0.2,
             "num_ctx": 2048,
             "num_predict": 320,
         },
@@ -447,7 +495,7 @@ def generar_ejemplo_descripcion(
         if isinstance(carga, dict):
             titulo = PATRON_EMOJIS.sub("", str(carga.get("titulo_o_gancho", ""))).strip()
             descripcion = PATRON_EMOJIS.sub("", str(carga.get("descripcion_optimizada", ""))).strip()
-            if titulo and descripcion:
+            if titulo and descripcion and _copy_valido(titulo, descripcion, datos_obligatorios):
                 return {
                     "exito": True,
                     "origen": "ollama",
@@ -457,7 +505,7 @@ def generar_ejemplo_descripcion(
                     "descripcion_optimizada": descripcion,
                     "aviso": "",
                 }
-        motivo = "La respuesta de Ollama no cumplio el esquema de copywriting."
+        motivo = "La respuesta de Ollama omitio datos obligatorios o incluyo texto meta."
     except (urllib.error.HTTPError, urllib.error.URLError, socket.timeout, TimeoutError, json.JSONDecodeError, TypeError, ValueError, OSError) as err:
         motivo = f"Servidor Ollama fuera de linea o sin respuesta ({err})."
 

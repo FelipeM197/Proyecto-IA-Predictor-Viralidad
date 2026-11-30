@@ -24,7 +24,11 @@ def obtener_dispositivo() -> torch.device:
 class ExtractorVisualCongelado:
     """Extrae mapas espaciales 32x7x7 y embeddings globales 960 con MobileNetV3-Large congelado."""
 
-    def __init__(self, dispositivo: torch.device | None = None) -> None:
+    def __init__(
+        self,
+        dispositivo: torch.device | None = None,
+        proy_espacial: torch.Tensor | None = None,
+    ) -> None:
         self.dispositivo = dispositivo or obtener_dispositivo()
         pesos = MobileNet_V3_Large_Weights.IMAGENET1K_V1
         modelo_base = mobilenet_v3_large(weights=pesos)
@@ -33,19 +37,34 @@ class ExtractorVisualCongelado:
         for param in self.features.parameters():
             param.requires_grad = False
 
-        # Proyeccion determinista 960 -> 32 para preservar senal espacial con bajo uso de disco
-        gen = torch.Generator().manual_seed(settings.SEMILLA_ALEATORIA)
-        peso_proy = torch.empty(CANALES_MAPA_ESPACIAL, DIM_EMBEDDING_GLOBAL, dtype=torch.float32)
-        nn.init.orthogonal_(peso_proy, generator=gen)
-        self.proy_espacial = peso_proy.view(CANALES_MAPA_ESPACIAL, DIM_EMBEDDING_GLOBAL, 1, 1).to(
-            self.dispositivo
-        )
+        if proy_espacial is not None:
+            self.cargar_proy_espacial(proy_espacial)
+        else:
+            self.proy_espacial = self.generar_proy_espacial().to(self.dispositivo)
 
         self.media = torch.tensor(IMAGENET_MEAN, dtype=torch.float32, device=self.dispositivo).view(
             1, 3, 1, 1
         )
         self.std = torch.tensor(IMAGENET_STD, dtype=torch.float32, device=self.dispositivo).view(
             1, 3, 1, 1
+        )
+
+    @staticmethod
+    def generar_proy_espacial() -> torch.Tensor:
+        """Genera la proyeccion ortogonal 960 -> 32 para preservar senal espacial."""
+        gen = torch.Generator().manual_seed(settings.SEMILLA_ALEATORIA)
+        peso_proy = torch.empty(CANALES_MAPA_ESPACIAL, DIM_EMBEDDING_GLOBAL, dtype=torch.float32)
+        nn.init.orthogonal_(peso_proy, generator=gen)
+        return peso_proy.view(CANALES_MAPA_ESPACIAL, DIM_EMBEDDING_GLOBAL, 1, 1)
+
+    def exportar_proy_espacial(self) -> torch.Tensor:
+        return self.proy_espacial.detach().cpu().clone()
+
+    def cargar_proy_espacial(self, proy_espacial: torch.Tensor) -> None:
+        self.proy_espacial = (
+            proy_espacial.detach()
+            .to(device=self.dispositivo, dtype=torch.float32)
+            .view(CANALES_MAPA_ESPACIAL, DIM_EMBEDDING_GLOBAL, 1, 1)
         )
 
     def _preprocesar_lote_bgr(self, imgs_bgr: list[np.ndarray]) -> torch.Tensor:
@@ -84,7 +103,7 @@ class RedImagenConvolucionalGMU(nn.Module):
 
     def __init__(
         self,
-        n_vis: int = 21,
+        n_vis: int = 19,
         canales_mapa: int = CANALES_MAPA_ESPACIAL,
         dim_oculta: int = 64,
         dropout: float = 0.25,

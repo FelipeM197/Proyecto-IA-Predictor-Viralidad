@@ -28,7 +28,7 @@ from src.modelos.entrenador_imagenes_gpu import (
 from src.modelos.red_imagenes_pytorch import RedImagenConvolucionalGMU
 from src.preprocesamiento.preparador_imagenes_extremos_gpu import (
     COLUMNAS_ACCIONABLES_IMAGEN,
-    COLUMNAS_VISUALES_21,
+    COLUMNAS_VISUALES_19,
     DIR_CACHE_IMAGENES,
     RUTA_UMBRALES_IMAGENES,
 )
@@ -58,7 +58,7 @@ def test_auditoria_cero_fuga_en_cuatro_caches_imagenes() -> None:
 
 
 def test_red_imagen_convolucional_gmu_ejecuta_capas_reales() -> None:
-    red = RedImagenConvolucionalGMU(n_vis=len(COLUMNAS_VISUALES_21), canales_mapa=32)
+    red = RedImagenConvolucionalGMU(n_vis=len(COLUMNAS_VISUALES_19), canales_mapa=32)
     red.eval()
 
     capas_activadas: list[str] = []
@@ -72,7 +72,7 @@ def test_red_imagen_convolucional_gmu_ejecuta_capas_reales() -> None:
             )
 
     mapa_4d = torch.randn(4, 32, 7, 7)
-    x_tab = torch.randn(4, len(COLUMNAS_VISUALES_21))
+    x_tab = torch.randn(4, len(COLUMNAS_VISUALES_19))
     emb_960 = torch.randn(4, 960)
 
     try:
@@ -102,7 +102,7 @@ def test_puente_imagenes_cv_inferencia_e2e_tres_redes() -> None:
         assert not math.isnan(prob) and not math.isinf(prob)
 
         feats: dict[str, float] = res["caracteristicas"]  # type: ignore[assignment]
-        assert set(feats.keys()) == set(COLUMNAS_VISUALES_21)
+        assert set(feats.keys()) == set(COLUMNAS_VISUALES_19)
         assert all(math.isfinite(float(v)) for v in feats.values())
 
         accionables: dict[str, float] = res["variables_accionables"]  # type: ignore[assignment]

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import numpy as np
 from scipy.optimize import minimize
+from scipy.special import logit
 from sklearn.isotonic import IsotonicRegression
-from sklearn.metrics import accuracy_score, brier_score_loss, f1_score, log_loss
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score, brier_score_loss, f1_score, log_loss, roc_auc_score
 import torch
 from torch import nn
 
@@ -61,6 +63,73 @@ def calibrar_modelo_isotonic(
     return p_val_cal, p_test_cal, calibrador
 
 
+class CalibradorPlatt:
+    """Calibrador sigmoidal (Platt Scaling) ajustado sobre el logit de probabilidades."""
+
+    def __init__(self, c_reg: float = 0.5) -> None:
+        self.regresion = LogisticRegression(C=c_reg, solver="lbfgs", max_iter=1000)
+
+    def fit(self, probas: np.ndarray, y_real: np.ndarray) -> CalibradorPlatt:
+        p = np.clip(np.asarray(probas, dtype=np.float64), 1e-6, 1.0 - 1e-6)
+        x_logit = logit(p).reshape(-1, 1)
+        self.regresion.fit(x_logit, np.asarray(y_real, dtype=np.int64))
+        return self
+
+    def transform(self, probas: np.ndarray) -> np.ndarray:
+        p = np.clip(np.asarray(probas, dtype=np.float64), 1e-6, 1.0 - 1e-6)
+        x_logit = logit(p).reshape(-1, 1)
+        return np.clip(self.regresion.predict_proba(x_logit)[:, 1], 1e-6, 1.0 - 1e-6)
+
+
+def calibrar_modelo_platt(
+    prob_val: np.ndarray,
+    prob_test: np.ndarray,
+    y_val: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, CalibradorPlatt]:
+    """Ajusta Platt Scaling en val para calibrar GBDT sin escalones abruptos."""
+    calibrador = CalibradorPlatt().fit(prob_val, y_val)
+    return calibrador.transform(prob_val), calibrador.transform(prob_test), calibrador
+
+
+def aplicar_respaldo_pesos_ensamble(
+    pesos: np.ndarray,
+    lista_p_val: list[np.ndarray],
+    y_val: np.ndarray,
+) -> np.ndarray:
+    """Garantiza que el ensamble en val no empeore log-loss ni ROC-AUC frente al mejor individual."""
+    etiquetas = np.asarray(y_val, dtype=np.int64)
+    matriz_p = np.column_stack(
+        [np.clip(np.asarray(p, dtype=np.float64), 1e-6, 1.0 - 1e-6) for p in lista_p_val]
+    )
+    ll_ind = [float(log_loss(etiquetas, matriz_p[:, i], labels=[0, 1])) for i in range(matriz_p.shape[1])]
+    auc_ind = [float(roc_auc_score(etiquetas, matriz_p[:, i])) for i in range(matriz_p.shape[1])]
+
+    idx_mejor = int(np.argmin(ll_ind))
+    mejor_ll = ll_ind[idx_mejor]
+    mejor_auc = max(auc_ind)
+
+    p_ens = np.clip(matriz_p @ pesos, 1e-6, 1.0 - 1e-6)
+    ll_ens = float(log_loss(etiquetas, p_ens, labels=[0, 1]))
+    auc_ens = float(roc_auc_score(etiquetas, p_ens))
+
+    if ll_ens <= mejor_ll + 1e-6 and auc_ens >= mejor_auc - 1e-4:
+        return pesos
+
+    # Intenta mezcla suavizada hacia pesos equilibrados antes de caer al mejor individual
+    pesos_eq = np.full(len(pesos), 1.0 / len(pesos), dtype=np.float64)
+    pesos_suave = 0.5 * pesos + 0.5 * pesos_eq
+    p_suave = np.clip(matriz_p @ pesos_suave, 1e-6, 1.0 - 1e-6)
+    if (
+        float(log_loss(etiquetas, p_suave, labels=[0, 1])) <= mejor_ll + 1e-6
+        and float(roc_auc_score(etiquetas, p_suave)) >= mejor_auc - 1e-4
+    ):
+        return pesos_suave
+
+    pesos_resp = np.zeros(len(pesos), dtype=np.float64)
+    pesos_resp[idx_mejor] = 1.0
+    return pesos_resp
+
+
 def optimizar_pesos_ensamble(lista_p_val: list[np.ndarray], y_val: np.ndarray) -> np.ndarray:
     """Calcula pesos convexos no negativos minimizando log-loss en validacion."""
     n_modelos = len(lista_p_val)
@@ -103,12 +172,14 @@ def buscar_umbral_optimo(
     p_val: np.ndarray,
     y_val: np.ndarray,
     f1_minimo: float = 0.55,
+    especificidad_minima: float = 0.0,
 ) -> dict[str, float]:
-    """Selecciona tau en [0.25, 0.75] maximizando accuracy sujeto a un F1 minimo."""
+    """Selecciona tau en [0.25, 0.75] maximizando accuracy sujeto a F1 y especificidad minimos."""
     probas = np.clip(np.asarray(p_val, dtype=np.float64), 1e-6, 1.0 - 1e-6)
     etiquetas = np.asarray(y_val, dtype=np.int64)
 
     mejor_cumple: tuple[float, float, float] | None = None
+    mejor_f1_solo: tuple[float, float, float] | None = None
     mejor_respaldo = (-1.0, -1.0, 0.5)
 
     for umbral in np.arange(0.25, 0.76, 0.01):
@@ -116,6 +187,9 @@ def buscar_umbral_optimo(
         pred = (probas >= tau).astype(np.int64)
         acc = float(accuracy_score(etiquetas, pred))
         f1 = float(f1_score(etiquetas, pred, zero_division=0))
+        tn = int(np.sum((etiquetas == 0) & (pred == 0)))
+        fp = int(np.sum((etiquetas == 0) & (pred == 1)))
+        esp = tn / float(max(tn + fp, 1))
 
         clave_resp = (round(f1, 6), round(acc, 6))
         if clave_resp > (mejor_respaldo[0], mejor_respaldo[1]):
@@ -123,11 +197,16 @@ def buscar_umbral_optimo(
 
         if f1 >= f1_minimo:
             candidato = (round(acc, 6), round(f1, 6), tau)
-            if mejor_cumple is None or (candidato[0], candidato[1]) > (mejor_cumple[0], mejor_cumple[1]):
-                mejor_cumple = candidato
+            if mejor_f1_solo is None or (candidato[0], candidato[1]) > (mejor_f1_solo[0], mejor_f1_solo[1]):
+                mejor_f1_solo = candidato
+            if esp >= especificidad_minima:
+                if mejor_cumple is None or (candidato[0], candidato[1]) > (mejor_cumple[0], mejor_cumple[1]):
+                    mejor_cumple = candidato
 
     if mejor_cumple is not None:
         acc_opt, f1_opt, tau_opt = mejor_cumple
+    elif mejor_f1_solo is not None:
+        acc_opt, f1_opt, tau_opt = mejor_f1_solo
     else:
         f1_opt, acc_opt, tau_opt = mejor_respaldo
 
