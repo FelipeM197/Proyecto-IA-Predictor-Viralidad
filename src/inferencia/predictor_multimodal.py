@@ -1,0 +1,491 @@
+"""Motor de inferencia calibrado, Fusion Tardia multimodal y explicabilidad por umbrales."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import warnings
+
+import joblib
+import numpy as np
+import pandas as pd
+import torch
+
+from config import settings
+from src.inferencia.puente_audio_librosa import extraer_caracteristicas_audio
+from src.modelos.calibracion_y_ensamble import aplicar_temperatura
+from src.modelos.entrenador_gpu_extremos import RedAudioPLRGRN, RedTextoGMU
+from src.preprocesamiento.limpieza_texto_10_secciones import _extraer_rasgos_lexicos
+
+DIR_MODELOS_GPU = settings.MODELOS_DIR / "optimizado_gpu"
+MODELO_EMBEDDINGS = "intfloat/multilingual-e5-small"
+PLATAFORMAS_SOPORTADAS = ("youtube", "tiktok", "instagram")
+
+AUC_RESPALDO = {
+    "audio_canciones": 0.801078,
+    "youtube_texto": 0.975654,
+    "tiktok_texto": 0.740658,
+    "instagram_texto": 0.705497,
+}
+
+UNIDADES_VARIABLES = {
+    "tempo": "BPM",
+    "loudness": "dB",
+    "duration": "ms",
+    "hora_publicacion": "h",
+}
+
+ETIQUETAS_VARIABLES = {
+    "duration": "Duracion de pista (ms)",
+    "danceability": "Bailabilidad",
+    "energy": "Energia acustica",
+    "loudness": "Volumen integrado (dB)",
+    "speechiness": "Presencia vocal",
+    "acousticness": "Caracter acustico",
+    "instrumentalness": "Caracter instrumental",
+    "liveness": "Sensacion en vivo",
+    "valence": "Positividad armonica",
+    "tempo": "Tempo (BPM)",
+    "key": "Tonalidad (0-11)",
+    "indice_impacto": "Indice de impacto",
+    "densidad_ritmica": "Densidad ritmica",
+    "contraste_emocional": "Contraste emocional",
+    "ratio_voz_acustica": "Ratio voz / acustica",
+    "duracion_log": "Duracion logaritmica",
+    "num_caracteres": "Longitud del texto (caracteres)",
+    "num_palabras": "Cantidad de palabras",
+    "longitud_media_palabra": "Longitud media por palabra",
+    "densidad_lexica": "Riqueza lexica",
+    "num_hashtags": "Cantidad de hashtags",
+    "num_menciones": "Cantidad de menciones",
+    "num_emojis": "Cantidad de emojis",
+    "num_signos_pregunta": "Signos de pregunta",
+    "num_signos_exclamacion": "Signos de exclamacion",
+    "num_digitos": "Digitos en texto",
+    "ratio_mayusculas": "Proporcion de mayusculas",
+    "longitud_gancho_50": "Gancho en primeros 50 caracteres",
+    "ratio_hashtags_palabra": "Densidad de hashtags por palabra",
+    "puntaje_sentimiento_lexico": "Polaridad lexica",
+    "hora_publicacion": "Hora de publicacion",
+}
+
+
+def clasificar_nivel(score: float) -> str:
+    if score < 40.0:
+        return "Bajo"
+    if score <= 70.0:
+        return "Medio"
+    return "Alto"
+
+
+def fusionar_probabilidades_tardia(
+    modalidades: dict[str, tuple[float, float]],
+) -> dict[str, object]:
+    """Combina probabilidades calibradas ponderando por margen de discriminacion (AUC - 0.5)."""
+    if not modalidades:
+        raise ValueError("Se requiere al menos una modalidad activa para ejecutar la fusion tardia.")
+
+    alfas = {
+        nombre: max(float(auc) - 0.5, 0.05)
+        for nombre, (_, auc) in modalidades.items()
+    }
+    suma_alfas = sum(alfas.values())
+
+    prob_global = sum(
+        alfas[nombre] * float(np.clip(prob, 0.0, 1.0))
+        for nombre, (prob, _) in modalidades.items()
+    ) / suma_alfas
+    prob_global = float(np.clip(prob_global, 0.0, 1.0))
+    score_global = round(100.0 * prob_global, 1)
+
+    desglose: dict[str, dict[str, float]] = {}
+    for nombre, (prob, auc) in modalidades.items():
+        prob_seg = float(np.clip(prob, 0.0, 1.0))
+        desglose[nombre] = {
+            "probabilidad": round(prob_seg, 6),
+            "score": round(100.0 * prob_seg, 1),
+            "roc_auc": round(float(auc), 4),
+            "alfa": round(alfas[nombre], 4),
+            "peso_relativo": round(alfas[nombre] / suma_alfas, 4),
+        }
+
+    return {
+        "probabilidad_global": round(prob_global, 6),
+        "score_global": score_global,
+        "nivel_visual": clasificar_nivel(score_global),
+        "desglose": desglose,
+    }
+
+
+def _formatear_valor(nombre: str, valor: float) -> str:
+    unidad = UNIDADES_VARIABLES.get(nombre, "")
+    if abs(valor - round(valor)) < 1e-4 and abs(valor) < 1e6:
+        texto_num = f"{int(round(valor))}"
+    elif abs(valor) >= 100.0:
+        texto_num = f"{valor:.1f}"
+    else:
+        texto_num = f"{valor:.3f}".rstrip("0").rstrip(".")
+    return f"{texto_num} {unidad}".strip()
+
+
+def _construir_diagnostico_umbrales(
+    valores_crudos: list[tuple[str, str, dict[str, float]]],
+    umbrales_por_dataset: dict[str, dict[str, dict[str, float]]],
+) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+    favor: list[dict[str, object]] = []
+    mejorar: list[dict[str, object]] = []
+
+    for modalidad, nombre_dataset, mapa_valores in valores_crudos:
+        referencias = umbrales_por_dataset.get(nombre_dataset, {})
+        for variable, valor in mapa_valores.items():
+            if variable not in referencias:
+                continue
+            cuantiles = referencias[variable]
+            p25 = float(cuantiles["p25"])
+            p50 = float(cuantiles["p50"])
+            p75 = float(cuantiles["p75"])
+            escala = max(p75 - p25, abs(p50), 1.0)
+
+            rango_txt = f"{_formatear_valor(variable, p25)} a {_formatear_valor(variable, p75)}"
+            val_txt = _formatear_valor(variable, float(valor))
+            etiqueta = ETIQUETAS_VARIABLES.get(variable, variable)
+
+            if valor < p25:
+                desviacion = (p25 - valor) / escala
+                estado = "por_debajo"
+                detalle = f"{variable}: {val_txt} (por debajo del rango optimo viral: {rango_txt})"
+            elif valor > p75:
+                desviacion = (valor - p75) / escala
+                estado = "por_encima"
+                detalle = f"{variable}: {val_txt} (por encima del rango optimo viral: {rango_txt})"
+            else:
+                desviacion = abs(valor - p50) / escala
+                estado = "en_rango"
+                detalle = f"{variable}: {val_txt} (en rango optimo viral: {rango_txt})"
+
+            registro = {
+                "variable": variable,
+                "etiqueta": etiqueta,
+                "modalidad": modalidad,
+                "valor_actual": round(float(valor), 4),
+                "p25": round(p25, 4),
+                "p50": round(p50, 4),
+                "p75": round(p75, 4),
+                "estado": estado,
+                "desviacion_relativa": round(float(desviacion), 4),
+                "detalle": detalle,
+            }
+            if estado == "en_rango":
+                favor.append(registro)
+            else:
+                mejorar.append(registro)
+
+    favor.sort(key=lambda r: float(r["desviacion_relativa"]))
+    mejorar.sort(key=lambda r: float(r["desviacion_relativa"]), reverse=True)
+    return favor[:3], mejorar[:3]
+
+
+class MotorInferenciaMultimodal:
+    """Gestiona la carga perezosa de modelos calibrados y su inferencia en Fusion Tardia."""
+
+    def __init__(self, dir_modelos: Path = DIR_MODELOS_GPU) -> None:
+        self.dir_modelos = Path(dir_modelos)
+        self.dispositivo = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self._umbrales: dict[str, dict[str, dict[str, float]]] | None = None
+        self._aucs: dict[str, float] | None = None
+        self._rama_audio: dict[str, object] | None = None
+        self._ramas_texto: dict[str, dict[str, object]] = {}
+        self._embedder = None
+
+    def _cargar_umbrales(self) -> dict[str, dict[str, dict[str, float]]]:
+        if self._umbrales is None:
+            ruta = self.dir_modelos / "umbrales_virales_produccion.json"
+            contenido = json.loads(ruta.read_text(encoding="utf-8"))
+            self._umbrales = contenido.get("datasets", {})
+        return self._umbrales
+
+    def _obtener_auc(self, nombre_dataset: str) -> float:
+        if self._aucs is None:
+            aucs = dict(AUC_RESPALDO)
+            ruta_rep = self.dir_modelos / "reporte_gpu_extremos_calibrado.json"
+            if ruta_rep.is_file():
+                rep = json.loads(ruta_rep.read_text(encoding="utf-8"))
+                for ds, info in rep.get("datasets", {}).items():
+                    auc_test = info.get("test", {}).get("ensamble", {}).get("roc_auc")
+                    if auc_test is not None:
+                        aucs[ds] = float(auc_test)
+            self._aucs = aucs
+        return self._aucs.get(nombre_dataset, 0.70)
+
+    def _cargar_rama_audio(self) -> dict[str, object]:
+        if self._rama_audio is not None:
+            return self._rama_audio
+
+        paquete_q = joblib.load(self.dir_modelos / "quantile_audio.joblib")
+        ensamble = joblib.load(self.dir_modelos / "ensamble_audio_canciones.joblib")
+        ckpt = torch.load(
+            self.dir_modelos / "red_pytorch_audio_canciones.pt",
+            map_location=self.dispositivo,
+            weights_only=False,
+        )
+
+        cols_x: list[str] = list(ensamble["cols_x"])
+        modelos_pt: list[RedAudioPLRGRN] = []
+        for estado in ckpt["state_dicts"]:
+            red = RedAudioPLRGRN(n_entradas=len(cols_x)).to(self.dispositivo)
+            red.load_state_dict(estado)
+            red.eval()
+            modelos_pt.append(red)
+
+        self._rama_audio = {
+            "quantile": paquete_q,
+            "ensamble": ensamble,
+            "modelos_pt": modelos_pt,
+            "temperatura": float(ckpt.get("temperatura", ensamble.get("temperatura_pytorch", 1.0))),
+            "cols_x": cols_x,
+        }
+        return self._rama_audio
+
+    def _cargar_embedder(self):
+        if self._embedder is None:
+            os.environ["TOKENIZERS_PARALLELISM"] = "false"
+            from sentence_transformers import SentenceTransformer
+
+            dispositivo_st = "cuda" if torch.cuda.is_available() else "cpu"
+            modelo = SentenceTransformer(MODELO_EMBEDDINGS, device=dispositivo_st)
+            if dispositivo_st == "cuda":
+                modelo = modelo.half()
+            self._embedder = modelo
+        return self._embedder
+
+    def _cargar_rama_texto(self, plataforma: str) -> dict[str, object]:
+        if plataforma in self._ramas_texto:
+            return self._ramas_texto[plataforma]
+
+        paquete_q = joblib.load(self.dir_modelos / f"quantile_texto_{plataforma}.joblib")
+        ensamble = joblib.load(self.dir_modelos / f"ensamble_{plataforma}_texto.joblib")
+        ckpt = torch.load(
+            self.dir_modelos / f"red_pytorch_{plataforma}_texto.pt",
+            map_location=self.dispositivo,
+            weights_only=False,
+        )
+
+        cols_x: list[str] = list(ensamble["cols_x"])
+        idx_sem: list[int] = list(ckpt["idx_sem"])
+        idx_lex: list[int] = list(ckpt["idx_lex"])
+
+        modelos_pt: list[RedTextoGMU] = []
+        for estado in ckpt["state_dicts"]:
+            red = RedTextoGMU(n_sem=len(idx_sem), n_lex=len(idx_lex)).to(self.dispositivo)
+            red.load_state_dict(estado)
+            red.eval()
+            modelos_pt.append(red)
+
+        paquete = {
+            "quantile": paquete_q,
+            "ensamble": ensamble,
+            "modelos_pt": modelos_pt,
+            "idx_sem": idx_sem,
+            "idx_lex": idx_lex,
+            "temperatura": float(ckpt.get("temperatura", ensamble.get("temperatura_pytorch", 1.0))),
+            "cols_x": cols_x,
+        }
+        self._ramas_texto[plataforma] = paquete
+        return paquete
+
+    def _predecir_ensamble(
+        self,
+        paquete: dict[str, object],
+        x_np: np.ndarray,
+        es_texto: bool,
+    ) -> float:
+        modelos_pt = paquete["modelos_pt"]  # type: ignore[assignment]
+        temperatura = float(paquete["temperatura"])  # type: ignore[arg-type]
+        ensamble = paquete["ensamble"]  # type: ignore[assignment]
+
+        tensor_x = torch.from_numpy(x_np.astype(np.float32)).to(self.dispositivo)
+        logits_lista: list[np.ndarray] = []
+        with torch.inference_mode():
+            for red in modelos_pt:  # type: ignore[attr-defined]
+                if es_texto:
+                    idx_sem = paquete["idx_sem"]  # type: ignore[index]
+                    idx_lex = paquete["idx_lex"]  # type: ignore[index]
+                    out = red(tensor_x[:, idx_sem], tensor_x[:, idx_lex])
+                else:
+                    out = red(tensor_x)
+                logits_lista.append(out.detach().cpu().numpy())
+
+        logits_medios = np.mean(logits_lista, axis=0)
+        p_pt = float(aplicar_temperatura(logits_medios, temperatura)[0])
+
+        p_xgb_raw = ensamble["xgb"].predict_proba(x_np)[:, 1]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            p_lgbm_raw = ensamble["lgbm"].predict_proba(x_np)[:, 1]
+        p_cat_raw = ensamble["catboost"].predict_proba(x_np)[:, 1]
+
+        p_xgb = float(np.clip(ensamble["iso_xgb"].transform(p_xgb_raw)[0], 0.0, 1.0))
+        p_lgbm = float(np.clip(ensamble["iso_lgbm"].transform(p_lgbm_raw)[0], 0.0, 1.0))
+        p_cat = float(np.clip(ensamble["iso_cat"].transform(p_cat_raw)[0], 0.0, 1.0))
+
+        pesos = ensamble["pesos"]
+        prob = (
+            float(pesos[0]) * p_pt
+            + float(pesos[1]) * p_xgb
+            + float(pesos[2]) * p_lgbm
+            + float(pesos[3]) * p_cat
+        )
+        return float(np.clip(prob, 0.0, 1.0))
+
+    def _evaluar_audio(
+        self,
+        audio: str | Path | bytes,
+        genero_musical: str,
+        nombre_archivo_audio: str | None,
+    ) -> tuple[float, dict[str, float], dict[str, float]]:
+        paquete = self._cargar_rama_audio()
+        extraccion = extraer_caracteristicas_audio(
+            fuente=audio,
+            genero_musical=genero_musical,
+            nombre_archivo=nombre_archivo_audio,
+        )
+        crudo: dict[str, float] = extraccion["caracteristicas"]  # type: ignore[assignment]
+        metricas_fisicas: dict[str, float] = extraccion["metricas_fisicas"]  # type: ignore[assignment]
+
+        fila_trans = dict(crudo)
+        cols_q: list[str] = list(paquete["quantile"]["columnas"])  # type: ignore[index]
+        matriz_q = np.array([[fila_trans[c] for c in cols_q]], dtype=np.float64)
+        trans_q = paquete["quantile"]["transformador"].transform(matriz_q)[0]  # type: ignore[index]
+        for idx, col in enumerate(cols_q):
+            fila_trans[col] = float(trans_q[idx])
+
+        cols_x: list[str] = paquete["cols_x"]  # type: ignore[assignment]
+        x_np = np.array([[fila_trans[c] for c in cols_x]], dtype=np.float32)
+        prob = self._predecir_ensamble(paquete, x_np, es_texto=False)
+        return prob, crudo, metricas_fisicas
+
+    def _evaluar_texto(
+        self,
+        plataforma: str,
+        texto: str,
+        hora_publicacion: int,
+    ) -> tuple[float, dict[str, float]]:
+        paquete = self._cargar_rama_texto(plataforma)
+        texto_limpio = str(texto).strip()
+
+        df_lex = _extraer_rasgos_lexicos(pd.Series([texto_limpio]))
+        fila_cruda = {col: float(df_lex[col].iloc[0]) for col in df_lex.columns}
+        fila_cruda["longitud_gancho_50"] = float(len(texto_limpio[:50]))
+        palabras = max(fila_cruda["num_palabras"], 1.0)
+        fila_cruda["ratio_hashtags_palabra"] = float(fila_cruda["num_hashtags"] / palabras)
+        fila_cruda["hora_publicacion"] = float(np.clip(hora_publicacion, 0, 23))
+        fila_cruda["tiene_texto_secundario"] = 0.0
+
+        cols_x: list[str] = paquete["cols_x"]  # type: ignore[assignment]
+        if plataforma == "instagram":
+            fila_cruda["post_type_video"] = 1.0
+            for col in cols_x:
+                if col.startswith("cat_desc_"):
+                    fila_cruda[col] = 1.0 if col == "cat_desc_otros" else 0.0
+
+        embedder = self._cargar_embedder()
+        entrada_e5 = f"passage: {texto_limpio[:512]}" if texto_limpio else "passage: vacio"
+        with torch.inference_mode():
+            emb = embedder.encode(
+                [entrada_e5],
+                batch_size=1,
+                show_progress_bar=False,
+                normalize_embeddings=True,
+                convert_to_numpy=True,
+            )[0]
+
+        fila_trans = dict(fila_cruda)
+        cols_q: list[str] = list(paquete["quantile"]["columnas"])  # type: ignore[index]
+        matriz_q = np.array([[fila_trans[c] for c in cols_q]], dtype=np.float64)
+        trans_q = paquete["quantile"]["transformador"].transform(matriz_q)[0]  # type: ignore[index]
+        for idx, col in enumerate(cols_q):
+            fila_trans[col] = float(trans_q[idx])
+
+        for i in range(len(emb)):
+            fila_trans[f"emb_{i:03d}"] = float(emb[i])
+
+        x_np = np.array([[fila_trans.get(c, 0.0) for c in cols_x]], dtype=np.float32)
+        prob = self._predecir_ensamble(paquete, x_np, es_texto=True)
+        return prob, fila_cruda
+
+    def predecir(
+        self,
+        plataforma: str = "youtube",
+        texto: str | None = None,
+        hora_publicacion: int = 18,
+        audio: str | Path | bytes | None = None,
+        genero_musical: str = "otros",
+        nombre_archivo_audio: str | None = None,
+        p_imagen: float | None = None,
+        auc_imagen: float = 0.75,
+    ) -> dict[str, object]:
+        """Ejecuta inferencia multimodal en Fusion Tardia y devuelve explicabilidad accionable."""
+        plat = str(plataforma).strip().lower()
+        if plat not in PLATAFORMAS_SOPORTADAS:
+            raise ValueError(f"Plataforma no soportada: {plataforma}. Usa {PLATAFORMAS_SOPORTADAS}.")
+
+        texto_valido = texto.strip() if isinstance(texto, str) and texto.strip() else None
+        if audio is None and texto_valido is None and p_imagen is None:
+            raise ValueError("Debes proporcionar al menos audio, texto o probabilidad de imagen.")
+
+        modalidades_fusion: dict[str, tuple[float, float]] = {}
+        valores_explicabilidad: list[tuple[str, str, dict[str, float]]] = []
+        metricas_audio: dict[str, float] = {}
+
+        if audio is not None:
+            prob_audio, crudo_audio, metricas_audio = self._evaluar_audio(
+                audio=audio,
+                genero_musical=genero_musical,
+                nombre_archivo_audio=nombre_archivo_audio,
+            )
+            modalidades_fusion["audio"] = (prob_audio, self._obtener_auc("audio_canciones"))
+            valores_explicabilidad.append(("audio", "audio_canciones", crudo_audio))
+
+        if texto_valido is not None:
+            ds_texto = f"{plat}_texto"
+            prob_texto, crudo_texto = self._evaluar_texto(
+                plataforma=plat,
+                texto=texto_valido,
+                hora_publicacion=hora_publicacion,
+            )
+            modalidades_fusion["texto"] = (prob_texto, self._obtener_auc(ds_texto))
+            valores_explicabilidad.append(("texto", ds_texto, crudo_texto))
+
+        if p_imagen is not None:
+            modalidades_fusion["imagen"] = (float(np.clip(p_imagen, 0.0, 1.0)), float(auc_imagen))
+
+        fusion = fusionar_probabilidades_tardia(modalidades_fusion)
+        umbrales = self._cargar_umbrales()
+        top_favor, top_mejorar = _construir_diagnostico_umbrales(
+            valores_crudos=valores_explicabilidad,  # type: ignore[arg-type]
+            umbrales_por_dataset=umbrales,
+        )
+
+        return {
+            "plataforma": plat,
+            "genero_musical": genero_musical,
+            "modalidades_activas": list(modalidades_fusion.keys()),
+            "score_global": fusion["score_global"],
+            "probabilidad_global": fusion["probabilidad_global"],
+            "nivel_visual": fusion["nivel_visual"],
+            "desglose_modalidades": fusion["desglose"],
+            "metricas_fisicas_audio": metricas_audio,
+            "top_favor": top_favor,
+            "top_mejorar": top_mejorar,
+        }
+
+
+_INSTANCIA_MOTOR: MotorInferenciaMultimodal | None = None
+
+
+def obtener_motor() -> MotorInferenciaMultimodal:
+    global _INSTANCIA_MOTOR
+    if _INSTANCIA_MOTOR is None:
+        _INSTANCIA_MOTOR = MotorInferenciaMultimodal()
+    return _INSTANCIA_MOTOR

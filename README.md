@@ -375,3 +375,45 @@ flowchart LR
 # Validacion de todos los modelos y suite completa (70 pruebas)
 .\.venv\Scripts\python.exe -m pytest tests/ -q --tb=short --no-header
 ```
+
+---
+
+## 10. Documentacion Ejecutable de los 4 Modelos Finales de Produccion (`notebooks/documentacion_modelos/`)
+
+Cada cuaderno en `notebooks/documentacion_modelos/` es autocontenido (`18` celdas intercaladas: `9` Markdown y `9` de codigo ejecutado, sin archivos `.md` externos) y separa explicitamente los extractores/modelos pre-entrenados externos, las arquitecturas propias en PyTorch (`RedAudioPLRGRN` y `RedTextoGMU`), los modelos de boosting (`XGBoost`, `LightGBM`, `CatBoost`), la calibracion sin fuga en `val` y los resultados definitivos sobre `test` intacto:
+
+| Rama | Modelo en Produccion | Cuaderno Autocontenido (`.ipynb`) | Features | Accuracy `test` | ROC-AUC `test` |
+| :--- | :--- | :--- | :---: | :---: | :---: |
+| **Audio** | `audio_canciones` (`RedAudioPLRGRN` + Boosting) | [`01_modelo_audio_canciones.ipynb`](notebooks/documentacion_modelos/01_modelo_audio_canciones.ipynb) | `28` | `72.08 %` | `0.8011` |
+| **Texto (YouTube)** | `youtube_texto` (`RedTextoGMU` + Boosting) | [`02_modelo_youtube_texto.ipynb`](notebooks/documentacion_modelos/02_modelo_youtube_texto.ipynb) | `402` | `92.11 %` (PyTorch) / `91.69 %` (Ensamble) | `0.9757` |
+| **Texto (TikTok)** | `tiktok_texto` (`RedTextoGMU` + Boosting) | [`03_modelo_tiktok_texto.ipynb`](notebooks/documentacion_modelos/03_modelo_tiktok_texto.ipynb) | `402` | `70.31 %` | `0.7438` (PyTorch) / `0.7407` (Ensamble) |
+| **Texto (Instagram)** | `instagram_texto` (`RedTextoGMU` + Boosting) | [`04_modelo_instagram_texto.ipynb`](notebooks/documentacion_modelos/04_modelo_instagram_texto.ipynb) | `413` | `63.88 %` | `0.7055` |
+
+Verificacion documental y de contratos de modelos GPU en terminal:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests/test_notebooks_documentacion_modelos.py tests/test_modelos_gpu_extremos.py -q --tb=short --no-header
+```
+
+---
+
+## 11. Sistema de Produccion End-to-End: Fusion Tardia, Ollama y Aplicacion Streamlit
+
+La Fase 4 integra las ramas calibradas en un pipeline listo para produccion dentro de [`src/inferencia/`](src/inferencia/__init__.py) y la interfaz web [`app.py`](app.py):
+
+* **Puente Acustico (`src/inferencia/puente_audio_librosa.py`):** Carga pistas `.mp3`, `.wav`, `.ogg`, `.flac` o `.m4a` con `librosa` (`22,050 Hz`, mono, hasta `30 s`) y extrae las `28` variables exactas del contrato de `audio_canciones` (directas, proxies fisicos acotados, `5` interacciones musicales y `11` columnas One-Hot de `genero_musical`), ademas de `silencio_inicial_sec`, `tempo_bpm` y `duracion_sec`.
+* **Motor Calibrado y Fusion Tardia (`src/inferencia/predictor_multimodal.py`):** Carga de manera perezosa los `QuantileTransformer`, las `3` semillas PyTorch (`RedAudioPLRGRN` / `RedTextoGMU`) y los ensambles (`XGBoost`, `LightGBM`, `CatBoost` + calibradores) desde `modelos_guardados/optimizado_gpu/`, junto con `intfloat/multilingual-e5-small`. Combina las modalidades activas mediante ponderacion $\alpha_m = \max(\text{AUC}_m - 0.5, 0.05)$ e incluye el puerto desacoplado `p_imagen` para acoplar la rama de Vision por Computador sin modificar el nucleo.
+* **Explicabilidad Accionable:** Cruza las variables fisicas y lexicas reales (excluyendo dimensiones de embeddings) contra `[P25, P50, P75]` de la clase viral en `modelos_guardados/optimizado_gpu/umbrales_virales_produccion.json` para reportar el Top-3 a favor y Top-3 a mejorar.
+* **Asesor IA Local (`src/inferencia/asesor_ollama.py`):** Envia el diagnostico JSON compacto a `Ollama (llama3.2:3b)` a temperatura `0.2` para generar `3` acciones concretas antes de publicar, con respaldo determinista automatico si el servidor Ollama esta fuera de linea.
+
+### Ejecucion de la Aplicacion Streamlit
+
+```powershell
+.\.venv\Scripts\streamlit.exe run app.py
+```
+
+### Pruebas End-to-End de Fase 4
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests/test_fase4_fusion_y_ollama.py -q --tb=short --no-header
+```
