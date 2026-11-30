@@ -458,3 +458,68 @@ def test_recomendar_canciones_referencia_directo() -> None:
     assert len(pistas) == 3
     assert len({str(p["cancion"]).lower() for p in pistas}) == 3
 
+
+def test_coherencia_audio_alto_texto_corto_y_ollama() -> None:
+    umbrales = {
+        "audio_canciones": {
+            "loudness": {"p25": -8.0, "p50": -6.0, "p75": -4.0},
+            "tempo": {"p25": 115.0, "p50": 124.0, "p75": 135.0},
+            "silencio_inicial_sec": {"p25": 0.0, "p50": 0.1, "p75": 0.3},
+        },
+        "youtube_texto": {
+            "densidad_lexica": {"p25": 0.6, "p50": 0.8, "p75": 1.0},
+            "num_palabras": {"p25": 15.0, "p50": 25.0, "p75": 40.0},
+            "num_caracteres": {"p25": 90.0, "p50": 150.0, "p75": 240.0},
+            "longitud_gancho_50": {"p25": 35.0, "p50": 45.0, "p75": 50.0},
+        },
+    }
+
+    favor, mejorar = _construir_diagnostico_umbrales(
+        valores_crudos=[
+            ("audio", "audio_canciones", {"loudness": -14.0, "tempo": 90.0, "silencio_inicial_sec": 1.4}),
+            (
+                "texto",
+                "youtube_texto",
+                {
+                    "densidad_lexica": 0.9,
+                    "num_palabras": 4.0,
+                    "num_caracteres": 22.0,
+                    "longitud_gancho_50": 22.0,
+                },
+            ),
+        ],
+        umbrales_por_dataset=umbrales,
+        scores_modalidades={"audio": 78.0, "texto": 25.0},
+    )
+
+    assert "densidad_lexica" not in [item["variable"] for item in favor]
+
+    modalidades_mejorar = [item["modalidad"] for item in mejorar]
+    variables_mejorar = [item["variable"] for item in mejorar]
+    assert modalidades_mejorar.count("texto") == 2
+    assert modalidades_mejorar.count("audio") == 1
+    assert "tempo" not in variables_mejorar
+    assert "loudness" not in variables_mejorar
+    assert "silencio_inicial_sec" in variables_mejorar
+
+    _, mejorar_estandar_yt = _construir_diagnostico_umbrales(
+        valores_crudos=[("audio", "audio_canciones", {"loudness": -14.0})],
+        umbrales_por_dataset=umbrales,
+        scores_modalidades={"audio": 55.0},
+    )
+    assert "loudness" not in [item["variable"] for item in mejorar_estandar_yt]
+
+    reporte_audio_alto = {
+        "plataforma": "youtube",
+        "texto_usuario": "Vendo laptop usada en excelente estado",
+        "desglose_modalidades": {"audio": {"score": 78.0}, "texto": {"score": 25.0}},
+        "top_mejorar": mejorar,
+        "canciones_recomendadas": [{"artista": "Dua Lipa", "cancion": "Levitating"}],
+    }
+    prompt_sistema, prompt_usuario = construir_prompt_asesor(reporte_audio_alto)
+    entrada = json.loads(prompt_usuario)
+    assert entrada["borrador_usuario"] == "Vendo laptop usada en excelente estado"
+    assert "canciones_de_referencia" not in entrada
+    assert "borrador_usuario" in prompt_sistema
+
+

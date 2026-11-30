@@ -14,6 +14,7 @@ import streamlit as st
 
 from config import settings
 from src.inferencia.asesor_ollama import (
+    generar_ejemplo_descripcion,
     generar_recomendaciones_asesor,
     verificar_estado_ollama,
 )
@@ -282,7 +283,13 @@ def main() -> None:
             genero_musical=genero_seleccionado,
             nombre_archivo_audio=nombre_audio,
         )
+        if origen_audio == "Descargar desde enlace (yt-dlp)" and st.session_state.get("audio_url_titulo"):
+            reporte["titulo_pista"] = str(st.session_state["audio_url_titulo"]).strip()
         asesoria = generar_recomendaciones_asesor(reporte)
+        ejemplo_copy = generar_ejemplo_descripcion(
+            reporte,
+            list(asesoria.get("recomendaciones", [])),  # type: ignore[arg-type]
+        )
 
     st.divider()
     st.subheader("Resultado de tu Publicacion")
@@ -308,11 +315,23 @@ def main() -> None:
     for idx, rec in enumerate(asesoria.get("recomendaciones", []), start=1):  # type: ignore[arg-type]
         st.markdown(f"{idx}. {rec}")
 
+    if ejemplo_copy.get("exito"):
+        st.subheader("Ejemplo de descripcion optimizada (lista para copiar)")
+        if ejemplo_copy.get("aviso"):
+            st.caption(f"Plantilla base local ({ejemplo_copy['modelo']}).")
+        st.caption("Gancho o titulo sugerido")
+        st.code(str(ejemplo_copy.get("titulo_o_gancho", "")), language=None)
+        st.caption("Descripcion lista para publicar")
+        st.code(str(ejemplo_copy.get("descripcion_optimizada", "")), language=None)
+
     canciones_recomendadas: list[dict[str, object]] = list(
         reporte.get("canciones_recomendadas", [])  # type: ignore[arg-type]
     )
     if canciones_recomendadas:
         st.subheader("Canciones virales de referencia")
+        score_audio = float(desglose.get("audio", {}).get("score", 0.0) or 0.0)
+        if score_audio >= 75.0:
+            st.caption("Tu pista actual ya tiene muy buen potencial; estas son solo alternativas de estilo similar.")
         cols_canciones = st.columns(len(canciones_recomendadas))
         for idx, pista in enumerate(canciones_recomendadas):
             with cols_canciones[idx]:

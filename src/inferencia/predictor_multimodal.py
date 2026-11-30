@@ -143,15 +143,72 @@ def _formatear_valor(nombre: str, valor: float) -> str:
     return f"{texto_num} {unidad}".strip()
 
 
+def _agrupar_texto_corto(
+    mejorar_texto: list[dict[str, object]],
+) -> list[dict[str, object]]:
+    variables_corto = {"num_caracteres", "num_palabras", "longitud_gancho_50"}
+    hay_texto_corto = any(
+        str(item.get("variable", "")) in variables_corto
+        and str(item.get("estado", "")) == "por_debajo"
+        for item in mejorar_texto
+    )
+    if not hay_texto_corto:
+        return mejorar_texto
+
+    por_variable = {str(item.get("variable", "")): item for item in mejorar_texto}
+    base_desc = (
+        por_variable.get("num_palabras")
+        or por_variable.get("num_caracteres")
+        or por_variable.get("longitud_gancho_50")
+    )
+    base_gancho = por_variable.get("longitud_gancho_50") or base_desc
+    assert base_desc is not None and base_gancho is not None
+
+    hallazgo_descripcion = dict(base_desc)
+    hallazgo_descripcion.update(
+        {
+            "variable": "num_palabras",
+            "etiqueta": "Ampliar descripcion completa",
+            "estado": "por_debajo",
+            "detalle": "Amplia la descripcion completa con detalles concretos (que ofreces, estado y beneficios).",
+        }
+    )
+
+    hallazgo_gancho = dict(base_gancho)
+    hallazgo_gancho.update(
+        {
+            "variable": "longitud_gancho_50",
+            "etiqueta": "Gancho inicial, CTA y hashtags",
+            "estado": "por_debajo",
+            "detalle": "Abre con un gancho directo y cierra con un llamado a la accion y 1-3 hashtags.",
+        }
+    )
+
+    variables_agrupadas = {"num_caracteres", "num_palabras", "longitud_gancho_50", "tiene_cta_texto", "num_hashtags"}
+    restantes = [
+        item
+        for item in mejorar_texto
+        if not (
+            str(item.get("variable", "")) in variables_agrupadas
+            and str(item.get("estado", "")) == "por_debajo"
+        )
+    ]
+    return [hallazgo_descripcion, hallazgo_gancho] + restantes
+
+
 def _construir_diagnostico_umbrales(
     valores_crudos: list[tuple[str, str, dict[str, float]]],
     umbrales_por_dataset: dict[str, dict[str, dict[str, float]]],
+    scores_modalidades: dict[str, float] | None = None,
 ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
     favor: list[dict[str, object]] = []
-    mejorar: list[dict[str, object]] = []
+    mejorar_por_modalidad: dict[str, list[dict[str, object]]] = {"audio": [], "texto": []}
+    score_audio = scores_modalidades.get("audio") if scores_modalidades else None
 
     for modalidad, nombre_dataset, mapa_valores in valores_crudos:
         referencias = umbrales_por_dataset.get(nombre_dataset, {})
+        num_palabras = mapa_valores.get("num_palabras")
+
         for variable, valor in mapa_valores.items():
             if variable not in referencias:
                 continue
@@ -194,11 +251,19 @@ def _construir_diagnostico_umbrales(
                 # Excluir variables degeneradas (P25 == P75) que no aportan senal discriminativa
                 if abs(p75 - p25) < 1e-9:
                     continue
+                if variable == "densidad_lexica" and num_palabras is not None and float(num_palabras) < 8.0:
+                    continue
                 favor.append(registro)
             else:
                 if variable in VARIABLES_EXCLUIDAS_MEJORAR:
                     continue
-                mejorar.append(registro)
+                # Estandar YouTube (-14 LUFS): no marcar volumen como problema si supera -16.0 dB
+                if variable == "loudness" and estado == "por_debajo" and float(valor) >= -16.0:
+                    continue
+                # Audio con buen potencial (>= 70) no debe sugerir cambio de cancion
+                if modalidad == "audio" and score_audio is not None and score_audio >= 70.0 and variable != "silencio_inicial_sec":
+                    continue
+                mejorar_por_modalidad.setdefault(modalidad, []).append(registro)
 
     favor.sort(
         key=lambda r: (
@@ -206,12 +271,30 @@ def _construir_diagnostico_umbrales(
             float(r["desviacion_relativa"]),
         )
     )
-    mejorar.sort(
-        key=lambda r: (
-            0 if r["variable"] in VARIABLES_PRIORITARIAS else 1,
-            -float(r["desviacion_relativa"]),
-        )
+
+    clave_orden_mejorar = lambda r: (
+        0 if r["variable"] in VARIABLES_PRIORITARIAS else 1,
+        -float(r["desviacion_relativa"]),
     )
+    mejorar_audio = sorted(mejorar_por_modalidad.get("audio", []), key=clave_orden_mejorar)
+    mejorar_texto = sorted(mejorar_por_modalidad.get("texto", []), key=clave_orden_mejorar)
+    mejorar_texto = _agrupar_texto_corto(mejorar_texto)
+
+    score_texto = scores_modalidades.get("texto") if scores_modalidades else None
+    if score_audio is not None and score_texto is not None:
+        if score_texto < 40.0 and score_audio >= 70.0:
+            seleccion = mejorar_texto[:2] + mejorar_audio[:1]
+            if len(seleccion) < 3:
+                seleccion.extend(mejorar_texto[2 : 2 + (3 - len(seleccion))])
+            return favor[:3], seleccion[:3]
+        if score_audio < 40.0 and score_texto >= 70.0:
+            seleccion = mejorar_audio[:2] + mejorar_texto[:1]
+            if len(seleccion) < 3:
+                restantes = mejorar_audio[2:] + mejorar_texto[1:]
+                seleccion.extend(restantes[: 3 - len(seleccion)])
+            return favor[:3], seleccion[:3]
+
+    mejorar = sorted(mejorar_audio + mejorar_texto, key=clave_orden_mejorar)
     return favor[:3], mejorar[:3]
 
 
@@ -491,10 +574,15 @@ class MotorInferenciaMultimodal:
             modalidades_fusion["imagen"] = (float(np.clip(p_imagen, 0.0, 1.0)), float(auc_imagen))
 
         fusion = fusionar_probabilidades_tardia(modalidades_fusion)
+        desglose: dict[str, dict[str, float]] = fusion["desglose"]  # type: ignore[assignment]
+        scores_modalidades = {
+            mod: float(info["score"]) for mod, info in desglose.items()
+        }
         umbrales = self._cargar_umbrales()
         top_favor, top_mejorar = _construir_diagnostico_umbrales(
             valores_crudos=valores_explicabilidad,  # type: ignore[arg-type]
             umbrales_por_dataset=umbrales,
+            scores_modalidades=scores_modalidades,
         )
 
         silencio_sec = float(metricas_audio.get("silencio_inicial_sec", 0.0) or 0.0)
@@ -511,10 +599,16 @@ class MotorInferenciaMultimodal:
                 "desviacion_relativa": round(silencio_sec, 4),
                 "detalle": f"silencio_inicial_sec: {silencio_sec:.2f} s (por encima del maximo recomendado: 1.0 s)",
             }
-            top_mejorar = [registro_silencio] + [
-                item for item in top_mejorar if item.get("variable") != "silencio_inicial_sec"
-            ]
-            top_mejorar = top_mejorar[:3]
+            score_audio = scores_modalidades.get("audio")
+            score_texto = scores_modalidades.get("texto")
+            if score_texto is not None and score_audio is not None and score_texto < 40.0 and score_audio >= 70.0:
+                items_texto = [item for item in top_mejorar if item.get("modalidad") == "texto"][:2]
+                top_mejorar = ([registro_silencio] + items_texto)[:3]
+            else:
+                top_mejorar = [registro_silencio] + [
+                    item for item in top_mejorar if item.get("variable") != "silencio_inicial_sec"
+                ]
+                top_mejorar = top_mejorar[:3]
 
         canciones_recomendadas: list[dict[str, object]] = []
         if audio is not None:
@@ -525,19 +619,22 @@ class MotorInferenciaMultimodal:
                 top_k=3,
             )
 
-        return {
+        reporte: dict[str, object] = {
             "plataforma": plat,
             "genero_musical": genero_musical,
             "modalidades_activas": list(modalidades_fusion.keys()),
             "score_global": fusion["score_global"],
             "probabilidad_global": fusion["probabilidad_global"],
             "nivel_visual": fusion["nivel_visual"],
-            "desglose_modalidades": fusion["desglose"],
+            "desglose_modalidades": desglose,
             "metricas_fisicas_audio": metricas_audio,
             "top_favor": top_favor,
             "top_mejorar": top_mejorar,
             "canciones_recomendadas": canciones_recomendadas,
         }
+        if texto_valido is not None:
+            reporte["texto_usuario"] = texto_valido[:250]
+        return reporte
 
 
 _INDICE_CANCIONES_VIRALES: pd.DataFrame | None = None

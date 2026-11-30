@@ -21,7 +21,7 @@ TRADUCCION_ACCIONES_EDITOR: dict[str, str] = {
     "speechiness": "Usa una pista con presencia vocal mas clara o agrega voz en off sobre la musica.",
     "tempo": "Prueba una cancion con un pulso mas marcado y agil para mantener la atencion.",
     "danceability": "Prueba una cancion con un pulso mas marcado y agil para mantener la atencion.",
-    "longitud_gancho_50": "Reescribe la primera linea del titulo o caption con un gancho mas directo que despierte curiosidad.",
+    "longitud_gancho_50": "Abre la descripcion con un gancho directo y cierra con un llamado a la accion y 1 a 3 hashtags.",
     "densidad_lexica": "Evita repetir palabras y usa terminos mas concretos sobre el tema del video.",
     "hora_publicacion": "Reprograma la publicacion para un horario de mayor actividad en la plataforma.",
     "tiene_cta_texto": "Cierra el texto con una pregunta o llamado a la accion simple (por ejemplo, pedir que comenten o guarden).",
@@ -50,7 +50,7 @@ def _traducir_item_editor(item: dict[str, object]) -> str:
 
     if variable in ("num_palabras", "num_caracteres"):
         if estado == "por_debajo":
-            return "Amplia un poco la descripcion con contexto claro."
+            return "Amplia la descripcion con contexto claro sobre lo que ocurre en la publicacion, el mensaje principal o los detalles clave."
         return "Acorta el texto para que se lea de un vistazo."
 
     if variable == "num_hashtags":
@@ -165,12 +165,21 @@ def construir_prompt_asesor(reporte: dict[str, object]) -> tuple[str, str]:
         "ajuste_3": acciones_editor[2],
     }
 
+    borrador_usuario = str(reporte.get("texto_usuario", "") or "").strip()
+    if borrador_usuario:
+        resumen_compacto["borrador_usuario"] = borrador_usuario
+
+    desglose = reporte.get("desglose_modalidades")
+    score_audio: float | None = None
+    if isinstance(desglose, dict) and isinstance(desglose.get("audio"), dict):
+        score_audio = float(desglose["audio"].get("score", 0.0) or 0.0)
+
     pide_cambio_musica = any(
         palabra in accion.lower()
         for accion in acciones_editor
         for palabra in _PALABRAS_CAMBIO_MUSICA
     )
-    if pide_cambio_musica:
+    if pide_cambio_musica and (score_audio is None or score_audio < 70.0):
         referencias = _formatear_canciones_referencia(reporte)
         if referencias:
             resumen_compacto["canciones_de_referencia"] = referencias
@@ -183,7 +192,8 @@ def construir_prompt_asesor(reporte: dict[str, object]) -> tuple[str, str]:
         "2. Cada recomendación debe reescribir únicamente su ajuste correspondiente en 1 o 2 frases cortas, claras y directas en español natural.\n"
         "3. Empieza cada recomendación con un verbo en imperativo que indique una acción concreta en el editor de la aplicación (volumen, recorte inicial, cambio de canción, título, primera línea, hashtags, portada u horario).\n"
         "4. Usa lenguaje cotidiano de creador, sin palabras técnicas, sin cifras estadísticas y sin emojis.\n"
-        "5. Si el JSON incluye el campo `canciones_de_referencia`, menciona solo una de esas canciones dentro del ajuste que pide cambiar la música. Si ese campo no aparece, no menciones canciones específicas."
+        "5. Si el JSON incluye el campo `canciones_de_referencia`, menciona solo una de esas canciones dentro del ajuste que pide cambiar la música. Si ese campo no aparece, no menciones canciones específicas.\n"
+        "6. Si existe `borrador_usuario` y un ajuste pide mejorar el título, gancho o descripción, redacta el ejemplo breve basándote exclusivamente en ese tema real del usuario; prohibido inventar ejemplos genéricos ajenos a la publicación."
     )
     prompt_usuario = json.dumps(resumen_compacto, ensure_ascii=False)
     return prompt_sistema, prompt_usuario
@@ -301,4 +311,144 @@ def generar_recomendaciones_asesor(
         "modelo": modelo,
         "recomendaciones": _respaldo_determinista(reporte),
         "aviso": f"Ollama no disponible; se generaron recomendaciones deterministas sobre umbrales virales. {motivo}",
+    }
+
+
+ESQUEMA_COPYWRITING_OLLAMA: dict[str, object] = {
+    "type": "object",
+    "properties": {
+        "titulo_o_gancho": {"type": "string"},
+        "descripcion_optimizada": {"type": "string"},
+    },
+    "required": ["titulo_o_gancho", "descripcion_optimizada"],
+    "additionalProperties": False,
+}
+
+_HASHTAGS_POR_GENERO: dict[str, tuple[str, str]] = {
+    "acustico_folk": ("#acustico", "#musicaenvivo"),
+    "electronica_dance": ("#electronica", "#musicadance"),
+    "hip_hop_rap": ("#hiphop", "#rapenespanol"),
+    "indie_alternativo": ("#indie", "#musicaalternativa"),
+    "jazz_clasica": ("#jazz", "#musicainstrumental"),
+    "latino_reggaeton": ("#musicalatina", "#ritmolatino"),
+    "pop": ("#musicapop", "#lanzamiento"),
+    "rock_metal": ("#rock", "#bandas"),
+}
+
+
+def _hashtags_respaldo(plataforma: str, genero: str) -> tuple[str, str]:
+    if genero in _HASHTAGS_POR_GENERO:
+        return _HASHTAGS_POR_GENERO[genero]
+    etiqueta_plataforma = f"#{plataforma}" if plataforma in ("youtube", "tiktok", "instagram") else "#contenido"
+    return (etiqueta_plataforma, "#creadores")
+
+
+def _respaldo_copywriting(
+    base_texto: str,
+    plataforma: str,
+    genero: str,
+) -> tuple[str, str]:
+    texto_limpio = PATRON_EMOJIS.sub("", base_texto).strip()
+    primera_linea = texto_limpio.splitlines()[0].strip() if texto_limpio else "Descubre lo nuevo de esta publicacion"
+    titulo = primera_linea[:77].rstrip(" .,;:") + "..." if len(primera_linea) > 80 else primera_linea
+
+    tag_1, tag_2 = _hashtags_respaldo(plataforma, genero)
+    llamado_accion = "Cuentanos que opinas en los comentarios y guarda esta publicacion."
+    descripcion = f"{texto_limpio}\n\n{llamado_accion}\n{tag_1} {tag_2}"
+    return titulo, descripcion
+
+
+def generar_ejemplo_descripcion(
+    reporte: dict[str, object],
+    recomendaciones: list[str],
+    host: str = settings.OLLAMA_HOST,
+    modelo: str = settings.OLLAMA_MODEL,
+    timeout_sec: float = settings.OLLAMA_TIMEOUT_SEC,
+) -> dict[str, object]:
+    """Genera un titulo/gancho y una descripcion optimizada a partir del borrador o titulo de pista."""
+    borrador = str(reporte.get("texto_usuario") or "").strip()
+    titulo_pista = str(reporte.get("titulo_pista") or "").strip()
+    base_texto = borrador or titulo_pista
+
+    if not base_texto:
+        return {
+            "exito": False,
+            "origen": "omitido",
+            "ollama_disponible": False,
+            "modelo": modelo,
+            "titulo_o_gancho": "",
+            "descripcion_optimizada": "",
+            "aviso": "",
+        }
+
+    plataforma = str(reporte.get("plataforma", "youtube")).strip().lower()
+    genero = str(reporte.get("genero_musical") or "").strip()
+    desglose = reporte.get("desglose_modalidades")
+    tiene_audio = isinstance(desglose, dict) and "audio" in desglose
+
+    entrada: dict[str, object] = {
+        "plataforma": plataforma,
+        "borrador_usuario": base_texto,
+        "recomendaciones": [str(r).strip() for r in recomendaciones[:3] if str(r).strip()],
+    }
+    if genero and (tiene_audio or genero != "otros"):
+        entrada["genero_musical"] = genero
+
+    prompt_sistema = (
+        "Eres un redactor creativo especializado en redes sociales (YouTube, TikTok e Instagram).\n\n"
+        "Recibiras un objeto JSON con `plataforma`, `borrador_usuario`, `recomendaciones` (las 3 mejoras clave del editor) "
+        "y opcionalmente `genero_musical`.\n\n"
+        "Reglas obligatorias:\n"
+        "1. Devuelve unicamente el JSON exigido por el esquema (`titulo_o_gancho` y `descripcion_optimizada`).\n"
+        "2. Reescribe el borrador real del usuario aplicando las recomendaciones recibidas, sin inventar datos falsos ni agregar emojis.\n"
+        "3. `titulo_o_gancho` debe ser un gancho inicial llamativo y directo en espanol.\n"
+        "4. `descripcion_optimizada` debe tener un cuerpo natural acorde a la extension de la plataforma, un llamado a la accion al final y entre 2 y 4 hashtags relevantes."
+    )
+
+    base = host.rstrip("/")
+    cuerpo = {
+        "model": modelo,
+        "format": ESQUEMA_COPYWRITING_OLLAMA,
+        "messages": [
+            {"role": "system", "content": prompt_sistema},
+            {"role": "user", "content": json.dumps(entrada, ensure_ascii=False)},
+        ],
+        "stream": False,
+        "options": {
+            "temperature": 0.4,
+            "num_ctx": 2048,
+            "num_predict": 320,
+        },
+    }
+
+    try:
+        datos = _peticion_json(f"{base}/api/chat", cuerpo, timeout_sec)
+        contenido = str(datos.get("message", {}).get("content", "")).strip()
+        carga = json.loads(contenido)
+        if isinstance(carga, dict):
+            titulo = PATRON_EMOJIS.sub("", str(carga.get("titulo_o_gancho", ""))).strip()
+            descripcion = PATRON_EMOJIS.sub("", str(carga.get("descripcion_optimizada", ""))).strip()
+            if titulo and descripcion:
+                return {
+                    "exito": True,
+                    "origen": "ollama",
+                    "ollama_disponible": True,
+                    "modelo": modelo,
+                    "titulo_o_gancho": titulo,
+                    "descripcion_optimizada": descripcion,
+                    "aviso": "",
+                }
+        motivo = "La respuesta de Ollama no cumplio el esquema de copywriting."
+    except (urllib.error.HTTPError, urllib.error.URLError, socket.timeout, TimeoutError, json.JSONDecodeError, TypeError, ValueError, OSError) as err:
+        motivo = f"Servidor Ollama fuera de linea o sin respuesta ({err})."
+
+    titulo_respaldo, descripcion_respaldo = _respaldo_copywriting(base_texto, plataforma, genero)
+    return {
+        "exito": True,
+        "origen": "respaldo_determinista",
+        "ollama_disponible": False,
+        "modelo": modelo,
+        "titulo_o_gancho": titulo_respaldo,
+        "descripcion_optimizada": descripcion_respaldo,
+        "aviso": f"Ollama no disponible; se genero una plantilla base de respaldo. {motivo}",
     }
