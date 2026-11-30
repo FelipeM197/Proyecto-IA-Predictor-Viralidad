@@ -14,7 +14,10 @@ import torch
 
 from config import settings
 from src.inferencia.puente_audio_librosa import GENEROS_CONTRATO, extraer_caracteristicas_audio
-from src.inferencia.puente_imagenes_cv import predecir_imagen_cv
+from src.inferencia.puente_imagenes_cv import (
+    modelos_imagen_disponibles,
+    predecir_imagen_cv,
+)
 from src.modelos.calibracion_y_ensamble import aplicar_temperatura
 from src.modelos.entrenador_gpu_extremos import RedAudioPLRGRN, RedTextoGMU
 from src.preprocesamiento.limpieza_texto_10_secciones import _extraer_rasgos_lexicos
@@ -585,6 +588,7 @@ class MotorInferenciaMultimodal:
         valores_explicabilidad: list[tuple[str, str, dict[str, float]]] = []
         metricas_audio: dict[str, float] = {}
         metricas_imagen: dict[str, float] = {}
+        aviso_imagen: str | None = None
 
         if audio is not None:
             prob_audio, crudo_audio, metricas_audio = self._evaluar_audio(
@@ -610,16 +614,28 @@ class MotorInferenciaMultimodal:
             modalidades_fusion["imagen"] = (float(np.clip(p_imagen, 0.0, 1.0)), float(auc_imagen))
         elif imagen is not None:
             ds_imagen = f"{plat}_imagenes"
-            res_img = predecir_imagen_cv(
-                imagen=imagen,
-                plataforma=plat,
-                dir_modelos=self.dir_modelos,
-            )
-            prob_img = float(res_img["probabilidad_imagen"])  # type: ignore[arg-type]
-            crudo_img: dict[str, float] = res_img["caracteristicas"]  # type: ignore[assignment]
-            metricas_imagen = dict(res_img["variables_accionables"])  # type: ignore[arg-type]
-            modalidades_fusion["imagen"] = (prob_img, self._obtener_auc(ds_imagen))
-            valores_explicabilidad.append(("imagen", ds_imagen, crudo_img))
+            if not modelos_imagen_disponibles(plat, dir_modelos=self.dir_modelos):
+                aviso_imagen = (
+                    f"Los modelos de imagen para {plat} no estan disponibles en disco; "
+                    "el analisis se calculo solo con audio/texto."
+                )
+            else:
+                try:
+                    res_img = predecir_imagen_cv(
+                        imagen=imagen,
+                        plataforma=plat,
+                        dir_modelos=self.dir_modelos,
+                    )
+                    prob_img = float(res_img["probabilidad_imagen"])  # type: ignore[arg-type]
+                    crudo_img: dict[str, float] = res_img["caracteristicas"]  # type: ignore[assignment]
+                    metricas_imagen = dict(res_img["variables_accionables"])  # type: ignore[arg-type]
+                    modalidades_fusion["imagen"] = (prob_img, self._obtener_auc(ds_imagen))
+                    valores_explicabilidad.append(("imagen", ds_imagen, crudo_img))
+                except FileNotFoundError:
+                    aviso_imagen = (
+                        f"Los modelos de imagen para {plat} no estan disponibles en disco; "
+                        "el analisis se calculo solo con audio/texto."
+                    )
 
         fusion = fusionar_probabilidades_tardia(modalidades_fusion)
         desglose: dict[str, dict[str, float]] = fusion["desglose"]  # type: ignore[assignment]
@@ -683,6 +699,8 @@ class MotorInferenciaMultimodal:
         }
         if texto_valido is not None:
             reporte["texto_usuario"] = texto_valido[:250]
+        if aviso_imagen is not None:
+            reporte["aviso_imagen"] = aviso_imagen
         return reporte
 
 

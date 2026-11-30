@@ -15,9 +15,11 @@ import pytest
 import yt_dlp
 
 from src.inferencia.asesor_ollama import (
+    ESQUEMA_COPYWRITING_OLLAMA,
     ESQUEMA_RESPUESTA_OLLAMA,
     _extraer_tres_recomendaciones,
     construir_prompt_asesor,
+    generar_ejemplo_descripcion,
     generar_recomendaciones_asesor,
     verificar_estado_ollama,
 )
@@ -33,6 +35,7 @@ from src.inferencia.puente_audio_librosa import (
     COLUMNAS_AUDIO_CONTRATO,
     extraer_caracteristicas_audio,
 )
+from src.inferencia.puente_imagenes_cv import modelos_imagen_disponibles
 from src.ingesta.cliente_ytdlp import descargar_publicacion_mp3
 
 
@@ -521,5 +524,144 @@ def test_coherencia_audio_alto_texto_corto_y_ollama() -> None:
     assert entrada["borrador_usuario"] == "Vendo laptop usada en excelente estado"
     assert "canciones_de_referencia" not in entrada
     assert "borrador_usuario" in prompt_sistema
+
+
+def test_generar_ejemplo_descripcion_mock_y_respaldo(monkeypatch: pytest.MonkeyPatch) -> None:
+    sin_texto = generar_ejemplo_descripcion({"plataforma": "tiktok"}, ["Mejora 1"])
+    assert sin_texto["exito"] is False
+    assert sin_texto["origen"] == "omitido"
+
+    class RespuestaCopyFalsa:
+        def __init__(self, carga: dict) -> None:
+            self._datos = json.dumps(carga).encode("utf-8")
+
+        def read(self) -> bytes:
+            return self._datos
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args) -> None:
+            return None
+
+    def urlopen_copy_exito(req, timeout=10):
+        carga_enviada = json.loads(req.data.decode("utf-8"))
+        assert carga_enviada.get("format") == ESQUEMA_COPYWRITING_OLLAMA
+        assert carga_enviada.get("options") == {
+            "temperature": 0.4,
+            "num_ctx": 2048,
+            "num_predict": 320,
+        }
+        usuario = json.loads(carga_enviada["messages"][1]["content"])
+        assert usuario["plataforma"] == "instagram"
+        assert usuario["borrador_usuario"] == "Tutorial rapido de cafe filtrado en casa"
+        assert usuario["genero_musical"] == "indie_alternativo"
+        return RespuestaCopyFalsa(
+            {
+                "message": {
+                    "content": json.dumps(
+                        {
+                            "titulo_o_gancho": "Prepara un cafe filtrado perfecto en 3 minutos",
+                            "descripcion_optimizada": (
+                                "Te muestro paso a paso como lograr una extraccion limpia en casa.\n\n"
+                                "Guarda este video y cuentame que metodo prefieres.\n"
+                                "#cafefiltrado #baristaencasa #cafe"
+                            ),
+                        },
+                        ensure_ascii=False,
+                    )
+                }
+            }
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen_copy_exito)
+    reporte_usuario = {
+        "plataforma": "instagram",
+        "texto_usuario": "Tutorial rapido de cafe filtrado en casa",
+        "genero_musical": "indie_alternativo",
+        "desglose_modalidades": {"audio": {"score": 72.0}, "texto": {"score": 55.0}},
+    }
+    res_ollama = generar_ejemplo_descripcion(
+        reporte_usuario,
+        ["Abre con un gancho directo.", "Agrega 2 o 3 hashtags.", "Cierra con una pregunta."],
+    )
+    assert res_ollama["exito"] is True
+    assert res_ollama["origen"] == "ollama"
+    assert res_ollama["ollama_disponible"] is True
+    assert "cafe filtrado" in str(res_ollama["titulo_o_gancho"]).lower()
+    assert "#" in str(res_ollama["descripcion_optimizada"])
+
+    def urlopen_copy_caido(req, timeout=10):
+        raise urllib.error.URLError("Conexion rechazada")
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen_copy_caido)
+    reporte_pista = {
+        "plataforma": "youtube",
+        "titulo_pista": "Sesiones acusticas desde el estudio",
+        "genero_musical": "acustico_folk",
+        "desglose_modalidades": {"audio": {"score": 68.0}},
+    }
+    res_respaldo = generar_ejemplo_descripcion(reporte_pista, ["Ajusta el inicio."])
+    assert res_respaldo["exito"] is True
+    assert res_respaldo["origen"] == "respaldo_determinista"
+    assert res_respaldo["ollama_disponible"] is False
+    assert "Sesiones acusticas" in str(res_respaldo["titulo_o_gancho"])
+    assert "#acustico" in str(res_respaldo["descripcion_optimizada"])
+    assert "#musicaenvivo" in str(res_respaldo["descripcion_optimizada"])
+
+
+def test_modelos_imagen_disponibles_verifica_cuatro_archivos(tmp_path: Path) -> None:
+    assert modelos_imagen_disponibles("youtube", dir_modelos=tmp_path) is False
+
+    dir_imagenes = tmp_path / "imagenes"
+    dir_imagenes.mkdir(parents=True)
+    (tmp_path / "quantile_imagenes_youtube.joblib").write_bytes(b"q")
+    (dir_imagenes / "ensamble_youtube_imagenes.joblib").write_bytes(b"e")
+    (dir_imagenes / "pca_emb_youtube_imagenes.joblib").write_bytes(b"p")
+    assert modelos_imagen_disponibles("youtube", dir_modelos=tmp_path) is False
+
+    (dir_imagenes / "red_pytorch_youtube_imagenes.pt").write_bytes(b"r")
+    assert modelos_imagen_disponibles("youtube", dir_modelos=tmp_path) is True
+    assert modelos_imagen_disponibles("tiktok", dir_modelos=tmp_path) is False
+
+
+def test_inferencia_degrada_sin_error_si_faltan_modelos_imagen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import src.inferencia.predictor_multimodal as pm
+
+    monkeypatch.setattr(pm, "modelos_imagen_disponibles", lambda *args, **kwargs: False)
+    motor = obtener_motor()
+    reporte = motor.predecir(
+        plataforma="youtube",
+        texto="Nuevo tema acustico grabado en vivo desde el estudio #musica",
+        hora_publicacion=19,
+        imagen=b"bytes_png",
+    )
+
+    _validar_reporte_base(reporte, ["texto"])
+    assert "aviso_imagen" in reporte
+    assert "youtube" in str(reporte["aviso_imagen"]).lower()
+
+
+def test_inferencia_e2e_con_imagen_real_entrenada() -> None:
+    import cv2
+
+    rng = np.random.default_rng(42)
+    img = rng.integers(0, 256, size=(224, 224, 3), dtype=np.uint8)
+    ok, buf = cv2.imencode(".jpg", img)
+    assert ok
+
+    motor = obtener_motor()
+    reporte = motor.predecir(
+        plataforma="youtube",
+        texto="Nuevo tema acustico grabado en vivo desde el estudio #musica",
+        hora_publicacion=19,
+        imagen=buf.tobytes(),
+    )
+
+    _validar_reporte_base(reporte, ["texto", "imagen"])
+    assert "aviso_imagen" not in reporte
+    assert "imagen" in reporte["desglose_modalidades"]
 
 

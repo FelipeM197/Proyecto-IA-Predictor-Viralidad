@@ -25,6 +25,21 @@ from src.preprocesamiento.preparador_imagenes_extremos_gpu import (
 PLATAFORMAS_IMAGEN = ("youtube", "tiktok", "instagram", "multired")
 
 
+def modelos_imagen_disponibles(plataforma: str, dir_modelos: Path = DIR_OPT_GPU) -> bool:
+    plat = str(plataforma).strip().lower()
+    if plat not in PLATAFORMAS_IMAGEN:
+        return False
+    ruta_base = Path(dir_modelos)
+    ruta_pesos = ruta_base / "imagenes"
+    archivos = (
+        ruta_base / f"quantile_imagenes_{plat}.joblib",
+        ruta_pesos / f"ensamble_{plat}_imagenes.joblib",
+        ruta_pesos / f"pca_emb_{plat}_imagenes.joblib",
+        ruta_pesos / f"red_pytorch_{plat}_imagenes.pt",
+    )
+    return all(archivo.is_file() for archivo in archivos)
+
+
 def _leer_bytes_imagen(imagen: str | Path | bytes) -> bytes:
     if isinstance(imagen, (bytes, bytearray)):
         return bytes(imagen)

@@ -1,128 +1,128 @@
 {
-  "dispositivo": "cpu",
-  "gpu_nombre": "CPU",
+  "dispositivo": "cuda",
+  "gpu_nombre": "NVIDIA GeForce RTX 4060",
   "datasets": {
     "youtube_imagenes": {
       "arquitectura_pytorch": "RedImagenConvolucionalGMU",
       "backbone_congelado": "MobileNetV3-Large (IMAGENET1K_V1)",
-      "n_train": 2430,
-      "n_val": 532,
-      "n_test": 529,
-      "n_pca": 32,
-      "epocas_promedio_pytorch": 17.0,
-      "temperatura_pytorch": 1.127808,
-      "umbral_tau_pytorch": 0.5,
-      "umbral_tau_ensamble": 0.59,
+      "n_train": 2429,
+      "n_val": 530,
+      "n_test": 528,
+      "n_pca": 64,
+      "epocas_promedio_pytorch": 16.3,
+      "temperatura_pytorch": 1.074158,
+      "umbral_tau_pytorch": 0.49,
+      "umbral_tau_ensamble": 0.53,
       "auditoria_fuga": {
         "fuga_id_pct": 0.0,
         "fuga_phash_pct": 0.0,
         "fuga_grupo_pct": 0.0
       },
       "pesos_ensamble": {
-        "pytorch": 0.4152,
-        "xgboost": 0.4664,
-        "lightgbm": 0.0,
-        "catboost": 0.1184
+        "pytorch": 0.4128,
+        "xgboost": 0.1241,
+        "lightgbm": 0.4172,
+        "catboost": 0.046
       },
       "calibracion_brier_test": {
-        "pytorch_antes": 0.137207,
-        "pytorch_despues": 0.13725,
-        "ensamble_antes": 0.142572,
-        "ensamble_despues": 0.141296
+        "pytorch_antes": 0.140765,
+        "pytorch_despues": 0.140915,
+        "ensamble_antes": 0.142179,
+        "ensamble_despues": 0.140332
       },
       "test": {
         "pytorch": {
-          "accuracy": 0.79206,
-          "f1_score": 0.863861,
-          "roc_auc": 0.859753,
-          "log_loss": 0.426643,
-          "brier_score": 0.13725,
-          "precision": 0.811628,
-          "recall": 0.92328,
+          "accuracy": 0.799242,
+          "f1_score": 0.869136,
+          "roc_auc": 0.845398,
+          "log_loss": 0.43735,
+          "brier_score": 0.140915,
+          "precision": 0.812933,
+          "recall": 0.933687,
           "matriz_confusion": [
             [
               70,
               81
             ],
             [
-              29,
-              349
+              25,
+              352
             ]
           ]
         },
         "xgboost": {
-          "accuracy": 0.763705,
-          "f1_score": 0.834437,
-          "roc_auc": 0.811425,
-          "log_loss": 0.467407,
-          "brier_score": 0.154311,
-          "precision": 0.835544,
-          "recall": 0.833333,
+          "accuracy": 0.778409,
+          "f1_score": 0.855734,
+          "roc_auc": 0.828289,
+          "log_loss": 0.452526,
+          "brier_score": 0.147539,
+          "precision": 0.799539,
+          "recall": 0.920424,
           "matriz_confusion": [
             [
-              89,
-              62
+              64,
+              87
             ],
             [
-              63,
-              315
+              30,
+              347
             ]
           ]
         },
         "lightgbm": {
-          "accuracy": 0.758034,
-          "f1_score": 0.826087,
-          "roc_auc": 0.812257,
-          "log_loss": 0.46867,
-          "brier_score": 0.155412,
-          "precision": 0.849162,
-          "recall": 0.804233,
+          "accuracy": 0.782197,
+          "f1_score": 0.859585,
+          "roc_auc": 0.809888,
+          "log_loss": 0.457723,
+          "brier_score": 0.148663,
+          "precision": 0.79638,
+          "recall": 0.933687,
           "matriz_confusion": [
             [
-              97,
-              54
+              61,
+              90
             ],
             [
-              74,
-              304
+              25,
+              352
             ]
           ]
         },
         "catboost": {
-          "accuracy": 0.775047,
-          "f1_score": 0.84802,
-          "roc_auc": 0.820106,
-          "log_loss": 0.45911,
-          "brier_score": 0.150757,
-          "precision": 0.819753,
-          "recall": 0.878307,
+          "accuracy": 0.776515,
+          "f1_score": 0.848718,
+          "roc_auc": 0.818873,
+          "log_loss": 0.460121,
+          "brier_score": 0.151502,
+          "precision": 0.82134,
+          "recall": 0.877984,
           "matriz_confusion": [
             [
-              78,
-              73
+              79,
+              72
             ],
             [
               46,
-              332
+              331
             ]
           ]
         },
         "ensamble": {
-          "accuracy": 0.784499,
-          "f1_score": 0.850394,
-          "roc_auc": 0.848558,
-          "log_loss": 0.436417,
-          "brier_score": 0.141296,
-          "precision": 0.84375,
-          "recall": 0.857143,
+          "accuracy": 0.804924,
+          "f1_score": 0.872367,
+          "roc_auc": 0.84921,
+          "log_loss": 0.436174,
+          "brier_score": 0.140332,
+          "precision": 0.818605,
+          "recall": 0.933687,
           "matriz_confusion": [
             [
-              91,
-              60
+              73,
+              78
             ],
             [
-              54,
-              324
+              25,
+              352
             ]
           ]
         }
@@ -130,42 +130,42 @@
       "top_5_factores": [
         {
           "feature": "emb_pca_02",
-          "importancia": 0.397611
+          "importancia": 0.37323
         },
         {
           "feature": "emb_pca_04",
-          "importancia": 0.363131
+          "importancia": 0.336015
         },
         {
           "feature": "emb_pca_06",
-          "importancia": 0.342743
+          "importancia": 0.312218
+        },
+        {
+          "feature": "brillo_std",
+          "importancia": 0.195533
         },
         {
           "feature": "emb_pca_05",
-          "importancia": 0.226784
-        },
-        {
-          "feature": "nitidez_laplaciano",
-          "importancia": 0.20558
+          "importancia": 0.194679
         }
       ],
       "rutas_artefactos": {
-        "modelo_pytorch": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/optimizado_gpu/imagenes/red_pytorch_youtube_imagenes.pt",
-        "ensamble_joblib": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/optimizado_gpu/imagenes/ensamble_youtube_imagenes.joblib",
-        "pca_emb": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/optimizado_gpu/imagenes/pca_emb_youtube_imagenes.joblib"
+        "modelo_pytorch": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\optimizado_gpu\\imagenes\\red_pytorch_youtube_imagenes.pt",
+        "ensamble_joblib": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\optimizado_gpu\\imagenes\\ensamble_youtube_imagenes.joblib",
+        "pca_emb": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\optimizado_gpu\\imagenes\\pca_emb_youtube_imagenes.joblib"
       }
     },
     "tiktok_imagenes": {
       "arquitectura_pytorch": "RedImagenConvolucionalGMU",
       "backbone_congelado": "MobileNetV3-Large (IMAGENET1K_V1)",
-      "n_train": 2109,
-      "n_val": 443,
-      "n_test": 442,
+      "n_train": 2105,
+      "n_val": 440,
+      "n_test": 206,
       "n_pca": 64,
-      "epocas_promedio_pytorch": 17.0,
-      "temperatura_pytorch": 0.944648,
+      "epocas_promedio_pytorch": 17.7,
+      "temperatura_pytorch": 1.047097,
       "umbral_tau_pytorch": 0.42,
-      "umbral_tau_ensamble": 0.55,
+      "umbral_tau_ensamble": 0.47,
       "auditoria_fuga": {
         "fuga_id_pct": 0.0,
         "fuga_phash_pct": 0.0,
@@ -173,109 +173,109 @@
       },
       "pesos_ensamble": {
         "pytorch": 0.2239,
-        "xgboost": 0.2757,
-        "lightgbm": 0.3229,
-        "catboost": 0.1774
+        "xgboost": 0.152,
+        "lightgbm": 0.0,
+        "catboost": 0.6241
       },
       "calibracion_brier_test": {
-        "pytorch_antes": 0.210935,
-        "pytorch_despues": 0.212007,
-        "ensamble_antes": 0.206782,
-        "ensamble_despues": 0.21054
+        "pytorch_antes": 0.201663,
+        "pytorch_despues": 0.20078,
+        "ensamble_antes": 0.202396,
+        "ensamble_despues": 0.21356
       },
       "test": {
         "pytorch": {
-          "accuracy": 0.656109,
-          "f1_score": 0.700787,
-          "roc_auc": 0.735212,
-          "log_loss": 0.616459,
-          "brier_score": 0.212007,
-          "precision": 0.659259,
-          "recall": 0.747899,
+          "accuracy": 0.674757,
+          "f1_score": 0.702222,
+          "roc_auc": 0.764706,
+          "log_loss": 0.584056,
+          "brier_score": 0.20078,
+          "precision": 0.652893,
+          "recall": 0.759615,
           "matriz_confusion": [
             [
-              112,
-              92
+              60,
+              42
             ],
             [
-              60,
-              178
+              25,
+              79
             ]
           ]
         },
         "xgboost": {
-          "accuracy": 0.667421,
-          "f1_score": 0.693111,
-          "roc_auc": 0.726386,
-          "log_loss": 0.663532,
-          "brier_score": 0.21757,
-          "precision": 0.688797,
-          "recall": 0.697479,
+          "accuracy": 0.674757,
+          "f1_score": 0.691244,
+          "roc_auc": 0.725019,
+          "log_loss": 0.627425,
+          "brier_score": 0.218549,
+          "precision": 0.663717,
+          "recall": 0.721154,
           "matriz_confusion": [
             [
-              129,
-              75
+              64,
+              38
             ],
             [
-              72,
-              166
+              29,
+              75
             ]
           ]
         },
         "lightgbm": {
-          "accuracy": 0.658371,
-          "f1_score": 0.694949,
-          "roc_auc": 0.718683,
-          "log_loss": 0.773766,
-          "brier_score": 0.223245,
-          "precision": 0.669261,
-          "recall": 0.722689,
+          "accuracy": 0.645631,
+          "f1_score": 0.675556,
+          "roc_auc": 0.723511,
+          "log_loss": 0.683561,
+          "brier_score": 0.221067,
+          "precision": 0.628099,
+          "recall": 0.730769,
           "matriz_confusion": [
             [
-              119,
-              85
+              57,
+              45
             ],
             [
-              66,
-              172
+              28,
+              76
             ]
           ]
         },
         "catboost": {
-          "accuracy": 0.662896,
-          "f1_score": 0.669623,
-          "roc_auc": 0.72134,
-          "log_loss": 0.814321,
-          "brier_score": 0.220936,
-          "precision": 0.70892,
-          "recall": 0.634454,
+          "accuracy": 0.645631,
+          "f1_score": 0.650718,
+          "roc_auc": 0.708286,
+          "log_loss": 0.756749,
+          "brier_score": 0.229206,
+          "precision": 0.647619,
+          "recall": 0.653846,
           "matriz_confusion": [
             [
-              142,
-              62
+              65,
+              37
             ],
             [
-              87,
-              151
+              36,
+              68
             ]
           ]
         },
         "ensamble": {
-          "accuracy": 0.683258,
-          "f1_score": 0.699571,
-          "roc_auc": 0.739908,
-          "log_loss": 0.619605,
-          "brier_score": 0.21054,
-          "precision": 0.714912,
-          "recall": 0.684874,
+          "accuracy": 0.674757,
+          "f1_score": 0.696833,
+          "roc_auc": 0.736897,
+          "log_loss": 0.618333,
+          "brier_score": 0.21356,
+          "precision": 0.65812,
+          "recall": 0.740385,
           "matriz_confusion": [
             [
-              139,
-              65
+              62,
+              40
             ],
             [
-              75,
-              163
+              27,
+              77
             ]
           ]
         }
@@ -283,29 +283,29 @@
       "top_5_factores": [
         {
           "feature": "emb_pca_02",
-          "importancia": 0.283349
+          "importancia": 0.2555
         },
         {
           "feature": "emb_pca_01",
-          "importancia": 0.225484
+          "importancia": 0.212909
         },
         {
-          "feature": "emb_pca_09",
-          "importancia": 0.158586
+          "feature": "emb_pca_10",
+          "importancia": 0.15603
         },
         {
           "feature": "densidad_bordes_canny",
-          "importancia": 0.142708
+          "importancia": 0.145051
         },
         {
-          "feature": "emb_pca_31",
-          "importancia": 0.132633
+          "feature": "emb_pca_09",
+          "importancia": 0.132019
         }
       ],
       "rutas_artefactos": {
-        "modelo_pytorch": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/optimizado_gpu/imagenes/red_pytorch_tiktok_imagenes.pt",
-        "ensamble_joblib": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/optimizado_gpu/imagenes/ensamble_tiktok_imagenes.joblib",
-        "pca_emb": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/optimizado_gpu/imagenes/pca_emb_tiktok_imagenes.joblib"
+        "modelo_pytorch": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\optimizado_gpu\\imagenes\\red_pytorch_tiktok_imagenes.pt",
+        "ensamble_joblib": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\optimizado_gpu\\imagenes\\ensamble_tiktok_imagenes.joblib",
+        "pca_emb": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\optimizado_gpu\\imagenes\\pca_emb_tiktok_imagenes.joblib"
       }
     },
     "instagram_imagenes": {
@@ -315,10 +315,10 @@
       "n_val": 562,
       "n_test": 562,
       "n_pca": 64,
-      "epocas_promedio_pytorch": 16.7,
-      "temperatura_pytorch": 1.151775,
+      "epocas_promedio_pytorch": 17.0,
+      "temperatura_pytorch": 1.182302,
       "umbral_tau_pytorch": 0.49,
-      "umbral_tau_ensamble": 0.46,
+      "umbral_tau_ensamble": 0.45,
       "auditoria_fuga": {
         "fuga_id_pct": 0.0,
         "fuga_phash_pct": 0.0,
@@ -326,109 +326,109 @@
       },
       "pesos_ensamble": {
         "pytorch": 0.0,
-        "xgboost": 0.0,
-        "lightgbm": 0.2103,
-        "catboost": 0.7897
+        "xgboost": 0.1491,
+        "lightgbm": 0.1904,
+        "catboost": 0.6605
       },
       "calibracion_brier_test": {
-        "pytorch_antes": 0.244685,
-        "pytorch_despues": 0.243409,
-        "ensamble_antes": 0.234648,
-        "ensamble_despues": 0.240492
+        "pytorch_antes": 0.247178,
+        "pytorch_despues": 0.245068,
+        "ensamble_antes": 0.2354,
+        "ensamble_despues": 0.241676
       },
       "test": {
         "pytorch": {
-          "accuracy": 0.55516,
-          "f1_score": 0.558304,
-          "roc_auc": 0.594969,
-          "log_loss": 0.67943,
-          "brier_score": 0.243409,
-          "precision": 0.560284,
-          "recall": 0.556338,
+          "accuracy": 0.553381,
+          "f1_score": 0.527307,
+          "roc_auc": 0.590549,
+          "log_loss": 0.682896,
+          "brier_score": 0.245068,
+          "precision": 0.566802,
+          "recall": 0.492958,
           "matriz_confusion": [
             [
-              154,
-              124
+              171,
+              107
             ],
             [
-              126,
-              158
+              144,
+              140
             ]
           ]
         },
         "xgboost": {
-          "accuracy": 0.617438,
-          "f1_score": 0.608379,
-          "roc_auc": 0.637166,
-          "log_loss": 0.680472,
-          "brier_score": 0.243177,
-          "precision": 0.630189,
-          "recall": 0.588028,
+          "accuracy": 0.604982,
+          "f1_score": 0.622449,
+          "roc_auc": 0.628375,
+          "log_loss": 0.679684,
+          "brier_score": 0.243376,
+          "precision": 0.601974,
+          "recall": 0.644366,
           "matriz_confusion": [
             [
-              180,
-              98
+              157,
+              121
             ],
             [
-              117,
-              167
+              101,
+              183
             ]
           ]
         },
         "lightgbm": {
-          "accuracy": 0.603203,
-          "f1_score": 0.636215,
-          "roc_auc": 0.634936,
-          "log_loss": 0.702803,
-          "brier_score": 0.244106,
-          "precision": 0.592705,
-          "recall": 0.68662,
+          "accuracy": 0.594306,
+          "f1_score": 0.610922,
+          "roc_auc": 0.63429,
+          "log_loss": 0.679808,
+          "brier_score": 0.242802,
+          "precision": 0.592715,
+          "recall": 0.630282,
           "matriz_confusion": [
             [
-              144,
-              134
+              155,
+              123
             ],
             [
-              89,
-              195
+              105,
+              179
             ]
           ]
         },
         "catboost": {
-          "accuracy": 0.596085,
-          "f1_score": 0.560928,
-          "roc_auc": 0.644835,
-          "log_loss": 0.73351,
-          "brier_score": 0.2416,
-          "precision": 0.622318,
-          "recall": 0.510563,
+          "accuracy": 0.585409,
+          "f1_score": 0.601709,
+          "roc_auc": 0.628565,
+          "log_loss": 0.682672,
+          "brier_score": 0.244325,
+          "precision": 0.584718,
+          "recall": 0.619718,
           "matriz_confusion": [
             [
-              190,
-              88
+              153,
+              125
             ],
             [
-              139,
-              145
+              108,
+              176
             ]
           ]
         },
         "ensamble": {
-          "accuracy": 0.597865,
-          "f1_score": 0.556863,
-          "roc_auc": 0.645424,
-          "log_loss": 0.694576,
-          "brier_score": 0.240492,
-          "precision": 0.628319,
-          "recall": 0.5,
+          "accuracy": 0.594306,
+          "f1_score": 0.601399,
+          "roc_auc": 0.637109,
+          "log_loss": 0.676389,
+          "brier_score": 0.241676,
+          "precision": 0.597222,
+          "recall": 0.605634,
           "matriz_confusion": [
             [
-              194,
-              84
+              162,
+              116
             ],
             [
-              142,
-              142
+              112,
+              172
             ]
           ]
         }
@@ -436,152 +436,152 @@
       "top_5_factores": [
         {
           "feature": "nitidez_laplaciano",
-          "importancia": 0.199892
+          "importancia": 0.190515
         },
         {
           "feature": "contraste_centro_borde",
-          "importancia": 0.128801
+          "importancia": 0.133383
         },
         {
           "feature": "brillo_std",
-          "importancia": 0.100901
+          "importancia": 0.094384
         },
         {
           "feature": "temperatura_color",
-          "importancia": 0.064546
+          "importancia": 0.065236
         },
         {
           "feature": "emb_pca_10",
-          "importancia": 0.058085
+          "importancia": 0.063968
         }
       ],
       "rutas_artefactos": {
-        "modelo_pytorch": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/optimizado_gpu/imagenes/red_pytorch_instagram_imagenes.pt",
-        "ensamble_joblib": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/optimizado_gpu/imagenes/ensamble_instagram_imagenes.joblib",
-        "pca_emb": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/optimizado_gpu/imagenes/pca_emb_instagram_imagenes.joblib"
+        "modelo_pytorch": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\optimizado_gpu\\imagenes\\red_pytorch_instagram_imagenes.pt",
+        "ensamble_joblib": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\optimizado_gpu\\imagenes\\ensamble_instagram_imagenes.joblib",
+        "pca_emb": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\optimizado_gpu\\imagenes\\pca_emb_instagram_imagenes.joblib"
       }
     },
     "multired_imagenes": {
       "arquitectura_pytorch": "RedImagenConvolucionalGMU",
       "backbone_congelado": "MobileNetV3-Large (IMAGENET1K_V1)",
-      "n_train": 6327,
-      "n_val": 1329,
-      "n_test": 1326,
+      "n_train": 6315,
+      "n_val": 1320,
+      "n_test": 618,
       "n_pca": 64,
       "epocas_promedio_pytorch": 17.3,
-      "temperatura_pytorch": 0.876505,
+      "temperatura_pytorch": 0.941292,
       "umbral_tau_pytorch": 0.5,
-      "umbral_tau_ensamble": 0.48,
+      "umbral_tau_ensamble": 0.49,
       "auditoria_fuga": {
         "fuga_id_pct": 0.0,
         "fuga_phash_pct": 0.0,
         "fuga_grupo_pct": 0.0
       },
       "pesos_ensamble": {
-        "pytorch": 0.5408,
-        "xgboost": 0.0187,
+        "pytorch": 0.4693,
+        "xgboost": 0.2905,
         "lightgbm": 0.0,
-        "catboost": 0.4405
+        "catboost": 0.2402
       },
       "calibracion_brier_test": {
-        "pytorch_antes": 0.213809,
-        "pytorch_despues": 0.215081,
-        "ensamble_antes": 0.209606,
-        "ensamble_despues": 0.209229
+        "pytorch_antes": 0.201947,
+        "pytorch_despues": 0.202165,
+        "ensamble_antes": 0.204265,
+        "ensamble_despues": 0.201068
       },
       "test": {
         "pytorch": {
-          "accuracy": 0.648567,
-          "f1_score": 0.683424,
-          "roc_auc": 0.71305,
-          "log_loss": 0.616856,
-          "brier_score": 0.215081,
-          "precision": 0.721664,
-          "recall": 0.649032,
+          "accuracy": 0.665049,
+          "f1_score": 0.703863,
+          "roc_auc": 0.741612,
+          "log_loss": 0.583712,
+          "brier_score": 0.202165,
+          "precision": 0.698864,
+          "recall": 0.708934,
           "matriz_confusion": [
             [
-              357,
-              194
+              165,
+              106
             ],
             [
-              272,
-              503
+              101,
+              246
             ]
           ]
         },
         "xgboost": {
-          "accuracy": 0.645551,
-          "f1_score": 0.715152,
-          "roc_auc": 0.702077,
-          "log_loss": 0.631332,
-          "brier_score": 0.217168,
-          "precision": 0.674286,
-          "recall": 0.76129,
+          "accuracy": 0.665049,
+          "f1_score": 0.714483,
+          "roc_auc": 0.719334,
+          "log_loss": 0.609032,
+          "brier_score": 0.212114,
+          "precision": 0.685185,
+          "recall": 0.746398,
           "matriz_confusion": [
             [
-              266,
-              285
+              152,
+              119
             ],
             [
-              185,
-              590
+              88,
+              259
             ]
           ]
         },
         "lightgbm": {
-          "accuracy": 0.645551,
-          "f1_score": 0.711302,
-          "roc_auc": 0.695092,
-          "log_loss": 0.67264,
-          "brier_score": 0.218045,
-          "precision": 0.678781,
-          "recall": 0.747097,
+          "accuracy": 0.640777,
+          "f1_score": 0.701613,
+          "roc_auc": 0.711534,
+          "log_loss": 0.633447,
+          "brier_score": 0.214659,
+          "precision": 0.657431,
+          "recall": 0.752161,
           "matriz_confusion": [
             [
-              277,
-              274
+              135,
+              136
             ],
             [
-              196,
-              579
+              86,
+              261
             ]
           ]
         },
         "catboost": {
-          "accuracy": 0.644042,
-          "f1_score": 0.715663,
-          "roc_auc": 0.707564,
-          "log_loss": 0.617475,
-          "brier_score": 0.214913,
-          "precision": 0.671186,
-          "recall": 0.766452,
+          "accuracy": 0.661812,
+          "f1_score": 0.719463,
+          "roc_auc": 0.72581,
+          "log_loss": 0.6229,
+          "brier_score": 0.210644,
+          "precision": 0.673367,
+          "recall": 0.772334,
           "matriz_confusion": [
             [
-              260,
-              291
+              141,
+              130
             ],
             [
-              181,
-              594
+              79,
+              268
             ]
           ]
         },
         "ensamble": {
-          "accuracy": 0.651584,
-          "f1_score": 0.71125,
-          "roc_auc": 0.723885,
-          "log_loss": 0.603028,
-          "brier_score": 0.209229,
-          "precision": 0.689697,
-          "recall": 0.734194,
+          "accuracy": 0.66343,
+          "f1_score": 0.711911,
+          "roc_auc": 0.744303,
+          "log_loss": 0.581679,
+          "brier_score": 0.201068,
+          "precision": 0.685333,
+          "recall": 0.740634,
           "matriz_confusion": [
             [
-              295,
-              256
+              153,
+              118
             ],
             [
-              206,
-              569
+              90,
+              257
             ]
           ]
         }
@@ -589,29 +589,29 @@
       "top_5_factores": [
         {
           "feature": "emb_pca_10",
-          "importancia": 0.206105
+          "importancia": 0.209509
         },
         {
           "feature": "alto_px",
-          "importancia": 0.168232
+          "importancia": 0.201858
         },
         {
           "feature": "nitidez_laplaciano",
-          "importancia": 0.163907
+          "importancia": 0.168549
+        },
+        {
+          "feature": "contraste_centro_borde",
+          "importancia": 0.134966
         },
         {
           "feature": "emb_pca_05",
-          "importancia": 0.148525
-        },
-        {
-          "feature": "relacion_aspecto",
-          "importancia": 0.121949
+          "importancia": 0.128539
         }
       ],
       "rutas_artefactos": {
-        "modelo_pytorch": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/optimizado_gpu/imagenes/red_pytorch_multired_imagenes.pt",
-        "ensamble_joblib": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/optimizado_gpu/imagenes/ensamble_multired_imagenes.joblib",
-        "pca_emb": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/optimizado_gpu/imagenes/pca_emb_multired_imagenes.joblib"
+        "modelo_pytorch": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\optimizado_gpu\\imagenes\\red_pytorch_multired_imagenes.pt",
+        "ensamble_joblib": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\optimizado_gpu\\imagenes\\ensamble_multired_imagenes.joblib",
+        "pca_emb": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\optimizado_gpu\\imagenes\\pca_emb_multired_imagenes.joblib"
       }
     }
   }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import shutil
 import subprocess
@@ -507,6 +508,7 @@ def _descargar_y_procesar_instagram(
             ruta_local = hf_hub_download(
                 repo_id=REPO_IG_HF, filename=shard, repo_type="dataset", cache_dir=str(DIR_CACHE_HF_TMP)
             )
+            pf = None
             try:
                 pf = pq.ParquetFile(ruta_local)
                 for lote in pf.iter_batches(batch_size=256, columns=["image", "item_id"]):
@@ -534,8 +536,14 @@ def _descargar_y_procesar_instagram(
                             if len(registros_img) >= necesarias:
                                 break
             finally:
-                Path(ruta_local).resolve().unlink(missing_ok=True)
-                Path(ruta_local).unlink(missing_ok=True)
+                if pf is not None:
+                    del pf
+                gc.collect()
+                try:
+                    Path(ruta_local).resolve().unlink(missing_ok=True)
+                    Path(ruta_local).unlink(missing_ok=True)
+                except PermissionError:
+                    pass
     finally:
         shutil.rmtree(DIR_CACHE_HF_TMP, ignore_errors=True)
 

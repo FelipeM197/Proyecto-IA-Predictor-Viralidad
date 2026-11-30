@@ -297,6 +297,8 @@ def main() -> None:
 
     st.divider()
     st.subheader("Resultado de tu Publicacion")
+    if reporte.get("aviso_imagen"):
+        st.warning(str(reporte["aviso_imagen"]))
 
     score_global = float(reporte["score_global"])
     nivel_visual = str(reporte["nivel_visual"])
