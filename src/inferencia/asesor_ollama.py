@@ -13,6 +13,37 @@ from config import settings
 PATRON_EMOJIS = re.compile(r"[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0001F1E6-\U0001F1FF]")
 PATRON_NUMERACION = re.compile(r"^\s*(?:\d+[\.\)]\s*|[-*]\s*)")
 
+TRADUCCION_ACCIONES_EDITOR: dict[str, dict[str, str]] = {
+    "brillo_medio": {
+        "por_debajo": "Sube la exposicion y las luces medias de la portada para evitar una miniatura apagada en pantallas pequenas.",
+        "por_encima": "Baja las altas luces y recupera detalle en sombras para evitar zonas quemadas en la portada.",
+    },
+    "brillo_std": {
+        "por_debajo": "Aumenta el contraste tonal entre sujeto y fondo (curva en S) para dar mayor relieve visual.",
+        "por_encima": "Suaviza los picos extremos entre luces y sombras para mantener una lectura limpia.",
+    },
+    "saturacion_media": {
+        "por_debajo": "Refuerza ligeramente la intensidad de color del elemento principal para destacar en el feed.",
+        "por_encima": "Modera la saturacion global para evitar tonos artificiales o ruido cromatografico en la portada.",
+    },
+    "nitidez_laplaciano": {
+        "por_debajo": "Aplica mascara de enfoque al sujeto y reemplaza el fotograma por una toma mas nitida.",
+        "por_encima": "Reduce el sobreenfoque digital para evitar halos y artefactos alrededor de bordes y texto.",
+    },
+    "contraste_centro_borde": {
+        "por_debajo": "Oscurece sutilmente los bordes o desenfoca el fondo para destacar el sujeto en el centro del encuadre.",
+        "por_encima": "Equilibra la transicion luminica entre centro y perimetro para no aislar demasiado el fondo.",
+    },
+    "num_rostros_detectados": {
+        "por_debajo": "Incluye un rostro humano visible y expresivo en primer plano para reforzar la conexion visual.",
+        "por_encima": "Prioriza uno o dos rostros principales en el encuadre para evitar saturar la composicion.",
+    },
+    "densidad_texto_imagen": {
+        "por_debajo": "Agrega un rotulo breve y legible (3 a 5 palabras de alto contraste) que anticipe la idea central.",
+        "por_encima": "Reduce la cantidad de texto sobre la imagen para dejar respirar el sujeto principal.",
+    },
+}
+
 
 def _peticion_json(url: str, cuerpo: dict | None, timeout: float) -> dict:
     datos = json.dumps(cuerpo).encode("utf-8") if cuerpo is not None else None
@@ -109,12 +140,18 @@ def _respaldo_determinista(reporte: dict[str, object]) -> list[str]:
 
     acciones: list[str] = []
     for item in top_mejorar[:3]:
-        etiqueta = str(item.get("etiqueta", item.get("variable", "variable")))
+        variable = str(item.get("variable", ""))
+        etiqueta = str(item.get("etiqueta", variable or "variable"))
         estado = str(item.get("estado", ""))
         p25 = item.get("p25")
         p75 = item.get("p75")
         actual = item.get("valor_actual")
-        if estado == "por_debajo":
+        traduccion = TRADUCCION_ACCIONES_EDITOR.get(variable, {}).get(estado)
+        if traduccion:
+            acciones.append(
+                f"{traduccion} (actual: {actual}, banda viral {p25} a {p75} en {plataforma})."
+            )
+        elif estado == "por_debajo":
             acciones.append(
                 f"Incrementa {etiqueta} (actual: {actual}) hasta ubicarte en el rango viral {p25} a {p75} para {plataforma}."
             )

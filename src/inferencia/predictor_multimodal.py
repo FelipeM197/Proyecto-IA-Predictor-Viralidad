@@ -14,6 +14,7 @@ import torch
 
 from config import settings
 from src.inferencia.puente_audio_librosa import extraer_caracteristicas_audio
+from src.inferencia.puente_imagenes_cv import predecir_imagen_cv
 from src.modelos.calibracion_y_ensamble import aplicar_temperatura
 from src.modelos.entrenador_gpu_extremos import RedAudioPLRGRN, RedTextoGMU
 from src.preprocesamiento.limpieza_texto_10_secciones import _extraer_rasgos_lexicos
@@ -27,6 +28,10 @@ AUC_RESPALDO = {
     "youtube_texto": 0.975654,
     "tiktok_texto": 0.740658,
     "instagram_texto": 0.705497,
+    "youtube_imagenes": 0.848558,
+    "tiktok_imagenes": 0.739908,
+    "instagram_imagenes": 0.645424,
+    "multired_imagenes": 0.723885,
 }
 
 UNIDADES_VARIABLES = {
@@ -34,6 +39,7 @@ UNIDADES_VARIABLES = {
     "loudness": "dB",
     "duration": "ms",
     "hora_publicacion": "h",
+    "num_rostros_detectados": "rostros",
 }
 
 ETIQUETAS_VARIABLES = {
@@ -68,6 +74,13 @@ ETIQUETAS_VARIABLES = {
     "ratio_hashtags_palabra": "Densidad de hashtags por palabra",
     "puntaje_sentimiento_lexico": "Polaridad lexica",
     "hora_publicacion": "Hora de publicacion",
+    "brillo_medio": "Brillo medio de portada",
+    "brillo_std": "Contraste tonal (std brillo)",
+    "saturacion_media": "Saturacion cromatica media",
+    "nitidez_laplaciano": "Nitidez visual (Laplaciano)",
+    "contraste_centro_borde": "Contraste centro vs borde",
+    "num_rostros_detectados": "Rostros detectados en portada",
+    "densidad_texto_imagen": "Densidad de texto sobre imagen",
 }
 
 
@@ -200,21 +213,35 @@ class MotorInferenciaMultimodal:
 
     def _cargar_umbrales(self) -> dict[str, dict[str, dict[str, float]]]:
         if self._umbrales is None:
+            combinado: dict[str, dict[str, dict[str, float]]] = {}
             ruta = self.dir_modelos / "umbrales_virales_produccion.json"
-            contenido = json.loads(ruta.read_text(encoding="utf-8"))
-            self._umbrales = contenido.get("datasets", {})
+            if ruta.is_file():
+                contenido = json.loads(ruta.read_text(encoding="utf-8"))
+                combinado.update(contenido.get("datasets", {}))
+            ruta_img = self.dir_modelos / "umbrales_virales_imagenes.json"
+            if ruta_img.is_file():
+                contenido_img = json.loads(ruta_img.read_text(encoding="utf-8"))
+                if "datasets" in contenido_img and isinstance(contenido_img["datasets"], dict):
+                    combinado.update(contenido_img["datasets"])
+                else:
+                    combinado.update(contenido_img)
+            self._umbrales = combinado
         return self._umbrales
 
     def _obtener_auc(self, nombre_dataset: str) -> float:
         if self._aucs is None:
             aucs = dict(AUC_RESPALDO)
-            ruta_rep = self.dir_modelos / "reporte_gpu_extremos_calibrado.json"
-            if ruta_rep.is_file():
-                rep = json.loads(ruta_rep.read_text(encoding="utf-8"))
-                for ds, info in rep.get("datasets", {}).items():
-                    auc_test = info.get("test", {}).get("ensamble", {}).get("roc_auc")
-                    if auc_test is not None:
-                        aucs[ds] = float(auc_test)
+            for nombre_rep in (
+                "reporte_gpu_extremos_calibrado.json",
+                "reporte_imagenes_extremos_calibrado.json",
+            ):
+                ruta_rep = self.dir_modelos / nombre_rep
+                if ruta_rep.is_file():
+                    rep = json.loads(ruta_rep.read_text(encoding="utf-8"))
+                    for ds, info in rep.get("datasets", {}).items():
+                        auc_test = info.get("test", {}).get("ensamble", {}).get("roc_auc")
+                        if auc_test is not None:
+                            aucs[ds] = float(auc_test)
             self._aucs = aucs
         return self._aucs.get(nombre_dataset, 0.70)
 
@@ -424,6 +451,7 @@ class MotorInferenciaMultimodal:
         nombre_archivo_audio: str | None = None,
         p_imagen: float | None = None,
         auc_imagen: float = 0.75,
+        imagen: str | Path | bytes | None = None,
     ) -> dict[str, object]:
         """Ejecuta inferencia multimodal en Fusion Tardia y devuelve explicabilidad accionable."""
         plat = str(plataforma).strip().lower()
@@ -431,12 +459,13 @@ class MotorInferenciaMultimodal:
             raise ValueError(f"Plataforma no soportada: {plataforma}. Usa {PLATAFORMAS_SOPORTADAS}.")
 
         texto_valido = texto.strip() if isinstance(texto, str) and texto.strip() else None
-        if audio is None and texto_valido is None and p_imagen is None:
-            raise ValueError("Debes proporcionar al menos audio, texto o probabilidad de imagen.")
+        if audio is None and texto_valido is None and p_imagen is None and imagen is None:
+            raise ValueError("Debes proporcionar al menos audio, texto o imagen.")
 
         modalidades_fusion: dict[str, tuple[float, float]] = {}
         valores_explicabilidad: list[tuple[str, str, dict[str, float]]] = []
         metricas_audio: dict[str, float] = {}
+        metricas_imagen: dict[str, float] = {}
 
         if audio is not None:
             prob_audio, crudo_audio, metricas_audio = self._evaluar_audio(
@@ -459,6 +488,18 @@ class MotorInferenciaMultimodal:
 
         if p_imagen is not None:
             modalidades_fusion["imagen"] = (float(np.clip(p_imagen, 0.0, 1.0)), float(auc_imagen))
+        elif imagen is not None:
+            ds_imagen = f"{plat}_imagenes"
+            res_img = predecir_imagen_cv(
+                imagen=imagen,
+                plataforma=plat,
+                dir_modelos=self.dir_modelos,
+            )
+            prob_img = float(res_img["probabilidad_imagen"])  # type: ignore[arg-type]
+            crudo_img: dict[str, float] = res_img["caracteristicas"]  # type: ignore[assignment]
+            metricas_imagen = dict(res_img["variables_accionables"])  # type: ignore[arg-type]
+            modalidades_fusion["imagen"] = (prob_img, self._obtener_auc(ds_imagen))
+            valores_explicabilidad.append(("imagen", ds_imagen, crudo_img))
 
         fusion = fusionar_probabilidades_tardia(modalidades_fusion)
         umbrales = self._cargar_umbrales()
@@ -476,6 +517,7 @@ class MotorInferenciaMultimodal:
             "nivel_visual": fusion["nivel_visual"],
             "desglose_modalidades": fusion["desglose"],
             "metricas_fisicas_audio": metricas_audio,
+            "metricas_visuales_imagen": metricas_imagen,
             "top_favor": top_favor,
             "top_mejorar": top_mejorar,
         }

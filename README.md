@@ -434,23 +434,28 @@ Cada cuaderno en `notebooks/documentacion_modelos/` es autocontenido (`18` celda
 | **Texto (YouTube)** | `youtube_texto` (`RedTextoGMU` + Boosting) | [`02_modelo_youtube_texto.ipynb`](notebooks/documentacion_modelos/02_modelo_youtube_texto.ipynb) | `402` | `92.11 %` (PyTorch) / `91.69 %` (Ensamble) | `0.9757` |
 | **Texto (TikTok)** | `tiktok_texto` (`RedTextoGMU` + Boosting) | [`03_modelo_tiktok_texto.ipynb`](notebooks/documentacion_modelos/03_modelo_tiktok_texto.ipynb) | `402` | `70.31 %` | `0.7438` (PyTorch) / `0.7407` (Ensamble) |
 | **Texto (Instagram)** | `instagram_texto` (`RedTextoGMU` + Boosting) | [`04_modelo_instagram_texto.ipynb`](notebooks/documentacion_modelos/04_modelo_instagram_texto.ipynb) | `413` | `63.88 %` | `0.7055` |
+| **Imagenes (YouTube)** | `youtube_imagenes` (`RedImagenConvolucionalGMU` + Boosting) | [`05_modelo_imagenes_cv.ipynb`](notebooks/documentacion_modelos/05_modelo_imagenes_cv.ipynb) | `21 + 32x7x7 + 960` | `78.45 %` (`79.21 %` PT) | `0.8486` (`0.8598` PT) |
+| **Imagenes (TikTok)** | `tiktok_imagenes` (`RedImagenConvolucionalGMU` + Boosting) | [`05_modelo_imagenes_cv.ipynb`](notebooks/documentacion_modelos/05_modelo_imagenes_cv.ipynb) | `21 + 32x7x7 + 960` | `68.33 %` | `0.7399` |
+| **Imagenes (Instagram)** | `instagram_imagenes` (`RedImagenConvolucionalGMU` + Boosting) | [`05_modelo_imagenes_cv.ipynb`](notebooks/documentacion_modelos/05_modelo_imagenes_cv.ipynb) | `21 + 32x7x7 + 960` | `59.79 %` | `0.6454` (techo `image_grade`) |
+| **Imagenes (Multired)** | `multired_imagenes` (`RedImagenConvolucionalGMU` + Boosting) | [`05_modelo_imagenes_cv.ipynb`](notebooks/documentacion_modelos/05_modelo_imagenes_cv.ipynb) | `21 + 32x7x7 + 960` | `65.16 %` | `0.7239` |
 
-Verificacion documental y de contratos de modelos GPU en terminal:
+Verificacion documental y de contratos de modelos en terminal:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest tests/test_notebooks_documentacion_modelos.py tests/test_modelos_gpu_extremos.py -q --tb=short --no-header
+.\.venv\Scripts\python.exe -m pytest tests/test_notebooks_documentacion_modelos.py tests/test_modelos_imagenes_cv.py -q --tb=short --no-header
 ```
 
 ---
 
 ## 11. Sistema de Produccion End-to-End: Fusion Tardia, Ollama y Aplicacion Streamlit
 
-La Fase 4 integra las ramas calibradas en un pipeline listo para produccion dentro de [`src/inferencia/`](src/inferencia/__init__.py) y la interfaz web [`app.py`](app.py):
+La Fase 4 integra las ramas calibradas de Audio, Texto e Imagenes en un pipeline listo para produccion dentro de [`src/inferencia/`](src/inferencia/__init__.py) y la interfaz web [`app.py`](app.py):
 
 * **Puente Acustico (`src/inferencia/puente_audio_librosa.py`):** Carga pistas `.mp3`, `.wav`, `.ogg`, `.flac` o `.m4a` con `librosa` (`22,050 Hz`, mono, hasta `30 s`) y extrae las `28` variables exactas del contrato de `audio_canciones` (directas, proxies fisicos acotados, `5` interacciones musicales y `11` columnas One-Hot de `genero_musical`), ademas de `silencio_inicial_sec`, `tempo_bpm` y `duracion_sec`.
-* **Motor Calibrado y Fusion Tardia (`src/inferencia/predictor_multimodal.py`):** Carga de manera perezosa los `QuantileTransformer`, las `3` semillas PyTorch (`RedAudioPLRGRN` / `RedTextoGMU`) y los ensambles (`XGBoost`, `LightGBM`, `CatBoost` + calibradores) desde `modelos_guardados/optimizado_gpu/`, junto con `intfloat/multilingual-e5-small`. Combina las modalidades activas mediante ponderacion $\alpha_m = \max(\text{AUC}_m - 0.5, 0.05)$ e incluye el puerto desacoplado `p_imagen` para acoplar la rama de Vision por Computador sin modificar el nucleo.
-* **Explicabilidad Accionable:** Cruza las variables fisicas y lexicas reales (excluyendo dimensiones de embeddings) contra `[P25, P50, P75]` de la clase viral en `modelos_guardados/optimizado_gpu/umbrales_virales_produccion.json` para reportar el Top-3 a favor y Top-3 a mejorar.
-* **Asesor IA Local (`src/inferencia/asesor_ollama.py`):** Envia el diagnostico JSON compacto a `Ollama (llama3.2:3b)` a temperatura `0.2` para generar `3` acciones concretas antes de publicar, con respaldo determinista automatico si el servidor Ollama esta fuera de linea.
+* **Puente Visual (`src/inferencia/puente_imagenes_cv.py`):** Procesa portadas `.jpg`, `.jpeg`, `.png` o `.webp`, extrae las `21` variables visuales de OpenCV junto con el mapa espacial `32 x 7 x 7` y embedding `960` de `MobileNetV3-Large` congelado (`src/modelos/red_imagenes_pytorch.py`), aplica el `QuantileTransformer` visual y evalua el ensamble calibrado de 4 familias (`RedImagenConvolucionalGMU` + `XGBoost` + `LightGBM` + `CatBoost`). Detalles completos en [`docs/arquitectura_rama_imagenes.md`](docs/arquitectura_rama_imagenes.md).
+* **Motor Calibrado y Fusion Tardia (`src/inferencia/predictor_multimodal.py`):** Carga de manera perezosa los `QuantileTransformer`, las `3` semillas PyTorch (`RedAudioPLRGRN`, `RedTextoGMU` y `RedImagenConvolucionalGMU`) y los ensambles (`XGBoost`, `LightGBM`, `CatBoost` + calibradores). Combina las `3` modalidades activas (`Audio + Texto + Imagen`) mediante ponderacion $\alpha_m = \max(\text{AUC}_m - 0.5, 0.05)$.
+* **Explicabilidad Accionable:** Cruza las variables fisicas, lexicas y visuales reales contra `[P25, P50, P75]` de la clase viral en `modelos_guardados/optimizado_gpu/umbrales_virales_produccion.json` y `modelos_guardados/optimizado_gpu/umbrales_virales_imagenes.json` para reportar el Top-3 a favor y Top-3 a mejorar.
+* **Asesor IA Local (`src/inferencia/asesor_ollama.py`):** Envia el diagnostico JSON compacto a `Ollama (llama3.2:3b)` a temperatura `0.2` para generar `3` acciones concretas antes de publicar, con respaldo determinista traducido al editor (`TRADUCCION_ACCIONES_EDITOR`) si el servidor Ollama esta fuera de linea.
 
 ### Ejecucion de la Aplicacion Streamlit
 

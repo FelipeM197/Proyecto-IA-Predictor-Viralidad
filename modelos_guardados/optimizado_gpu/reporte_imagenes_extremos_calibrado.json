@@ -1,0 +1,618 @@
+{
+  "dispositivo": "cpu",
+  "gpu_nombre": "CPU",
+  "datasets": {
+    "youtube_imagenes": {
+      "arquitectura_pytorch": "RedImagenConvolucionalGMU",
+      "backbone_congelado": "MobileNetV3-Large (IMAGENET1K_V1)",
+      "n_train": 2430,
+      "n_val": 532,
+      "n_test": 529,
+      "n_pca": 32,
+      "epocas_promedio_pytorch": 17.0,
+      "temperatura_pytorch": 1.127808,
+      "umbral_tau_pytorch": 0.5,
+      "umbral_tau_ensamble": 0.59,
+      "auditoria_fuga": {
+        "fuga_id_pct": 0.0,
+        "fuga_phash_pct": 0.0,
+        "fuga_grupo_pct": 0.0
+      },
+      "pesos_ensamble": {
+        "pytorch": 0.4152,
+        "xgboost": 0.4664,
+        "lightgbm": 0.0,
+        "catboost": 0.1184
+      },
+      "calibracion_brier_test": {
+        "pytorch_antes": 0.137207,
+        "pytorch_despues": 0.13725,
+        "ensamble_antes": 0.142572,
+        "ensamble_despues": 0.141296
+      },
+      "test": {
+        "pytorch": {
+          "accuracy": 0.79206,
+          "f1_score": 0.863861,
+          "roc_auc": 0.859753,
+          "log_loss": 0.426643,
+          "brier_score": 0.13725,
+          "precision": 0.811628,
+          "recall": 0.92328,
+          "matriz_confusion": [
+            [
+              70,
+              81
+            ],
+            [
+              29,
+              349
+            ]
+          ]
+        },
+        "xgboost": {
+          "accuracy": 0.763705,
+          "f1_score": 0.834437,
+          "roc_auc": 0.811425,
+          "log_loss": 0.467407,
+          "brier_score": 0.154311,
+          "precision": 0.835544,
+          "recall": 0.833333,
+          "matriz_confusion": [
+            [
+              89,
+              62
+            ],
+            [
+              63,
+              315
+            ]
+          ]
+        },
+        "lightgbm": {
+          "accuracy": 0.758034,
+          "f1_score": 0.826087,
+          "roc_auc": 0.812257,
+          "log_loss": 0.46867,
+          "brier_score": 0.155412,
+          "precision": 0.849162,
+          "recall": 0.804233,
+          "matriz_confusion": [
+            [
+              97,
+              54
+            ],
+            [
+              74,
+              304
+            ]
+          ]
+        },
+        "catboost": {
+          "accuracy": 0.775047,
+          "f1_score": 0.84802,
+          "roc_auc": 0.820106,
+          "log_loss": 0.45911,
+          "brier_score": 0.150757,
+          "precision": 0.819753,
+          "recall": 0.878307,
+          "matriz_confusion": [
+            [
+              78,
+              73
+            ],
+            [
+              46,
+              332
+            ]
+          ]
+        },
+        "ensamble": {
+          "accuracy": 0.784499,
+          "f1_score": 0.850394,
+          "roc_auc": 0.848558,
+          "log_loss": 0.436417,
+          "brier_score": 0.141296,
+          "precision": 0.84375,
+          "recall": 0.857143,
+          "matriz_confusion": [
+            [
+              91,
+              60
+            ],
+            [
+              54,
+              324
+            ]
+          ]
+        }
+      },
+      "top_5_factores": [
+        {
+          "feature": "emb_pca_02",
+          "importancia": 0.397611
+        },
+        {
+          "feature": "emb_pca_04",
+          "importancia": 0.363131
+        },
+        {
+          "feature": "emb_pca_06",
+          "importancia": 0.342743
+        },
+        {
+          "feature": "emb_pca_05",
+          "importancia": 0.226784
+        },
+        {
+          "feature": "nitidez_laplaciano",
+          "importancia": 0.20558
+        }
+      ],
+      "rutas_artefactos": {
+        "modelo_pytorch": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/optimizado_gpu/imagenes/red_pytorch_youtube_imagenes.pt",
+        "ensamble_joblib": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/optimizado_gpu/imagenes/ensamble_youtube_imagenes.joblib",
+        "pca_emb": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/optimizado_gpu/imagenes/pca_emb_youtube_imagenes.joblib"
+      }
+    },
+    "tiktok_imagenes": {
+      "arquitectura_pytorch": "RedImagenConvolucionalGMU",
+      "backbone_congelado": "MobileNetV3-Large (IMAGENET1K_V1)",
+      "n_train": 2109,
+      "n_val": 443,
+      "n_test": 442,
+      "n_pca": 64,
+      "epocas_promedio_pytorch": 17.0,
+      "temperatura_pytorch": 0.944648,
+      "umbral_tau_pytorch": 0.42,
+      "umbral_tau_ensamble": 0.55,
+      "auditoria_fuga": {
+        "fuga_id_pct": 0.0,
+        "fuga_phash_pct": 0.0,
+        "fuga_grupo_pct": 0.0
+      },
+      "pesos_ensamble": {
+        "pytorch": 0.2239,
+        "xgboost": 0.2757,
+        "lightgbm": 0.3229,
+        "catboost": 0.1774
+      },
+      "calibracion_brier_test": {
+        "pytorch_antes": 0.210935,
+        "pytorch_despues": 0.212007,
+        "ensamble_antes": 0.206782,
+        "ensamble_despues": 0.21054
+      },
+      "test": {
+        "pytorch": {
+          "accuracy": 0.656109,
+          "f1_score": 0.700787,
+          "roc_auc": 0.735212,
+          "log_loss": 0.616459,
+          "brier_score": 0.212007,
+          "precision": 0.659259,
+          "recall": 0.747899,
+          "matriz_confusion": [
+            [
+              112,
+              92
+            ],
+            [
+              60,
+              178
+            ]
+          ]
+        },
+        "xgboost": {
+          "accuracy": 0.667421,
+          "f1_score": 0.693111,
+          "roc_auc": 0.726386,
+          "log_loss": 0.663532,
+          "brier_score": 0.21757,
+          "precision": 0.688797,
+          "recall": 0.697479,
+          "matriz_confusion": [
+            [
+              129,
+              75
+            ],
+            [
+              72,
+              166
+            ]
+          ]
+        },
+        "lightgbm": {
+          "accuracy": 0.658371,
+          "f1_score": 0.694949,
+          "roc_auc": 0.718683,
+          "log_loss": 0.773766,
+          "brier_score": 0.223245,
+          "precision": 0.669261,
+          "recall": 0.722689,
+          "matriz_confusion": [
+            [
+              119,
+              85
+            ],
+            [
+              66,
+              172
+            ]
+          ]
+        },
+        "catboost": {
+          "accuracy": 0.662896,
+          "f1_score": 0.669623,
+          "roc_auc": 0.72134,
+          "log_loss": 0.814321,
+          "brier_score": 0.220936,
+          "precision": 0.70892,
+          "recall": 0.634454,
+          "matriz_confusion": [
+            [
+              142,
+              62
+            ],
+            [
+              87,
+              151
+            ]
+          ]
+        },
+        "ensamble": {
+          "accuracy": 0.683258,
+          "f1_score": 0.699571,
+          "roc_auc": 0.739908,
+          "log_loss": 0.619605,
+          "brier_score": 0.21054,
+          "precision": 0.714912,
+          "recall": 0.684874,
+          "matriz_confusion": [
+            [
+              139,
+              65
+            ],
+            [
+              75,
+              163
+            ]
+          ]
+        }
+      },
+      "top_5_factores": [
+        {
+          "feature": "emb_pca_02",
+          "importancia": 0.283349
+        },
+        {
+          "feature": "emb_pca_01",
+          "importancia": 0.225484
+        },
+        {
+          "feature": "emb_pca_09",
+          "importancia": 0.158586
+        },
+        {
+          "feature": "densidad_bordes_canny",
+          "importancia": 0.142708
+        },
+        {
+          "feature": "emb_pca_31",
+          "importancia": 0.132633
+        }
+      ],
+      "rutas_artefactos": {
+        "modelo_pytorch": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/optimizado_gpu/imagenes/red_pytorch_tiktok_imagenes.pt",
+        "ensamble_joblib": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/optimizado_gpu/imagenes/ensamble_tiktok_imagenes.joblib",
+        "pca_emb": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/optimizado_gpu/imagenes/pca_emb_tiktok_imagenes.joblib"
+      }
+    },
+    "instagram_imagenes": {
+      "arquitectura_pytorch": "RedImagenConvolucionalGMU",
+      "backbone_congelado": "MobileNetV3-Large (IMAGENET1K_V1)",
+      "n_train": 2625,
+      "n_val": 562,
+      "n_test": 562,
+      "n_pca": 64,
+      "epocas_promedio_pytorch": 16.7,
+      "temperatura_pytorch": 1.151775,
+      "umbral_tau_pytorch": 0.49,
+      "umbral_tau_ensamble": 0.46,
+      "auditoria_fuga": {
+        "fuga_id_pct": 0.0,
+        "fuga_phash_pct": 0.0,
+        "fuga_grupo_pct": 0.0
+      },
+      "pesos_ensamble": {
+        "pytorch": 0.0,
+        "xgboost": 0.0,
+        "lightgbm": 0.2103,
+        "catboost": 0.7897
+      },
+      "calibracion_brier_test": {
+        "pytorch_antes": 0.244685,
+        "pytorch_despues": 0.243409,
+        "ensamble_antes": 0.234648,
+        "ensamble_despues": 0.240492
+      },
+      "test": {
+        "pytorch": {
+          "accuracy": 0.55516,
+          "f1_score": 0.558304,
+          "roc_auc": 0.594969,
+          "log_loss": 0.67943,
+          "brier_score": 0.243409,
+          "precision": 0.560284,
+          "recall": 0.556338,
+          "matriz_confusion": [
+            [
+              154,
+              124
+            ],
+            [
+              126,
+              158
+            ]
+          ]
+        },
+        "xgboost": {
+          "accuracy": 0.617438,
+          "f1_score": 0.608379,
+          "roc_auc": 0.637166,
+          "log_loss": 0.680472,
+          "brier_score": 0.243177,
+          "precision": 0.630189,
+          "recall": 0.588028,
+          "matriz_confusion": [
+            [
+              180,
+              98
+            ],
+            [
+              117,
+              167
+            ]
+          ]
+        },
+        "lightgbm": {
+          "accuracy": 0.603203,
+          "f1_score": 0.636215,
+          "roc_auc": 0.634936,
+          "log_loss": 0.702803,
+          "brier_score": 0.244106,
+          "precision": 0.592705,
+          "recall": 0.68662,
+          "matriz_confusion": [
+            [
+              144,
+              134
+            ],
+            [
+              89,
+              195
+            ]
+          ]
+        },
+        "catboost": {
+          "accuracy": 0.596085,
+          "f1_score": 0.560928,
+          "roc_auc": 0.644835,
+          "log_loss": 0.73351,
+          "brier_score": 0.2416,
+          "precision": 0.622318,
+          "recall": 0.510563,
+          "matriz_confusion": [
+            [
+              190,
+              88
+            ],
+            [
+              139,
+              145
+            ]
+          ]
+        },
+        "ensamble": {
+          "accuracy": 0.597865,
+          "f1_score": 0.556863,
+          "roc_auc": 0.645424,
+          "log_loss": 0.694576,
+          "brier_score": 0.240492,
+          "precision": 0.628319,
+          "recall": 0.5,
+          "matriz_confusion": [
+            [
+              194,
+              84
+            ],
+            [
+              142,
+              142
+            ]
+          ]
+        }
+      },
+      "top_5_factores": [
+        {
+          "feature": "nitidez_laplaciano",
+          "importancia": 0.199892
+        },
+        {
+          "feature": "contraste_centro_borde",
+          "importancia": 0.128801
+        },
+        {
+          "feature": "brillo_std",
+          "importancia": 0.100901
+        },
+        {
+          "feature": "temperatura_color",
+          "importancia": 0.064546
+        },
+        {
+          "feature": "emb_pca_10",
+          "importancia": 0.058085
+        }
+      ],
+      "rutas_artefactos": {
+        "modelo_pytorch": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/optimizado_gpu/imagenes/red_pytorch_instagram_imagenes.pt",
+        "ensamble_joblib": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/optimizado_gpu/imagenes/ensamble_instagram_imagenes.joblib",
+        "pca_emb": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/optimizado_gpu/imagenes/pca_emb_instagram_imagenes.joblib"
+      }
+    },
+    "multired_imagenes": {
+      "arquitectura_pytorch": "RedImagenConvolucionalGMU",
+      "backbone_congelado": "MobileNetV3-Large (IMAGENET1K_V1)",
+      "n_train": 6327,
+      "n_val": 1329,
+      "n_test": 1326,
+      "n_pca": 64,
+      "epocas_promedio_pytorch": 17.3,
+      "temperatura_pytorch": 0.876505,
+      "umbral_tau_pytorch": 0.5,
+      "umbral_tau_ensamble": 0.48,
+      "auditoria_fuga": {
+        "fuga_id_pct": 0.0,
+        "fuga_phash_pct": 0.0,
+        "fuga_grupo_pct": 0.0
+      },
+      "pesos_ensamble": {
+        "pytorch": 0.5408,
+        "xgboost": 0.0187,
+        "lightgbm": 0.0,
+        "catboost": 0.4405
+      },
+      "calibracion_brier_test": {
+        "pytorch_antes": 0.213809,
+        "pytorch_despues": 0.215081,
+        "ensamble_antes": 0.209606,
+        "ensamble_despues": 0.209229
+      },
+      "test": {
+        "pytorch": {
+          "accuracy": 0.648567,
+          "f1_score": 0.683424,
+          "roc_auc": 0.71305,
+          "log_loss": 0.616856,
+          "brier_score": 0.215081,
+          "precision": 0.721664,
+          "recall": 0.649032,
+          "matriz_confusion": [
+            [
+              357,
+              194
+            ],
+            [
+              272,
+              503
+            ]
+          ]
+        },
+        "xgboost": {
+          "accuracy": 0.645551,
+          "f1_score": 0.715152,
+          "roc_auc": 0.702077,
+          "log_loss": 0.631332,
+          "brier_score": 0.217168,
+          "precision": 0.674286,
+          "recall": 0.76129,
+          "matriz_confusion": [
+            [
+              266,
+              285
+            ],
+            [
+              185,
+              590
+            ]
+          ]
+        },
+        "lightgbm": {
+          "accuracy": 0.645551,
+          "f1_score": 0.711302,
+          "roc_auc": 0.695092,
+          "log_loss": 0.67264,
+          "brier_score": 0.218045,
+          "precision": 0.678781,
+          "recall": 0.747097,
+          "matriz_confusion": [
+            [
+              277,
+              274
+            ],
+            [
+              196,
+              579
+            ]
+          ]
+        },
+        "catboost": {
+          "accuracy": 0.644042,
+          "f1_score": 0.715663,
+          "roc_auc": 0.707564,
+          "log_loss": 0.617475,
+          "brier_score": 0.214913,
+          "precision": 0.671186,
+          "recall": 0.766452,
+          "matriz_confusion": [
+            [
+              260,
+              291
+            ],
+            [
+              181,
+              594
+            ]
+          ]
+        },
+        "ensamble": {
+          "accuracy": 0.651584,
+          "f1_score": 0.71125,
+          "roc_auc": 0.723885,
+          "log_loss": 0.603028,
+          "brier_score": 0.209229,
+          "precision": 0.689697,
+          "recall": 0.734194,
+          "matriz_confusion": [
+            [
+              295,
+              256
+            ],
+            [
+              206,
+              569
+            ]
+          ]
+        }
+      },
+      "top_5_factores": [
+        {
+          "feature": "emb_pca_10",
+          "importancia": 0.206105
+        },
+        {
+          "feature": "alto_px",
+          "importancia": 0.168232
+        },
+        {
+          "feature": "nitidez_laplaciano",
+          "importancia": 0.163907
+        },
+        {
+          "feature": "emb_pca_05",
+          "importancia": 0.148525
+        },
+        {
+          "feature": "relacion_aspecto",
+          "importancia": 0.121949
+        }
+      ],
+      "rutas_artefactos": {
+        "modelo_pytorch": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/optimizado_gpu/imagenes/red_pytorch_multired_imagenes.pt",
+        "ensamble_joblib": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/optimizado_gpu/imagenes/ensamble_multired_imagenes.joblib",
+        "pca_emb": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/optimizado_gpu/imagenes/pca_emb_multired_imagenes.joblib"
+      }
+    }
+  }
+}

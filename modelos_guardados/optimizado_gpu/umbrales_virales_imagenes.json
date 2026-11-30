@@ -1,0 +1,178 @@
+{
+  "youtube_imagenes": {
+    "brillo_medio": {
+      "p25": 0.34,
+      "p50": 0.4256,
+      "p75": 0.5191,
+      "media": 0.4233
+    },
+    "brillo_std": {
+      "p25": 0.2944,
+      "p50": 0.3329,
+      "p75": 0.3633,
+      "media": 0.3242
+    },
+    "saturacion_media": {
+      "p25": 0.2785,
+      "p50": 0.3686,
+      "p75": 0.461,
+      "media": 0.3726
+    },
+    "nitidez_laplaciano": {
+      "p25": 753.57,
+      "p50": 1131.6086,
+      "p75": 1663.3775,
+      "media": 1255.9694
+    },
+    "contraste_centro_borde": {
+      "p25": 0.1436,
+      "p50": 0.2112,
+      "p75": 0.2674,
+      "media": 0.2043
+    },
+    "num_rostros_detectados": {
+      "p25": 0.0,
+      "p50": 0.0,
+      "p75": 1.0,
+      "media": 0.5709
+    },
+    "densidad_texto_imagen": {
+      "p25": 0.0022,
+      "p50": 0.0238,
+      "p75": 0.1257,
+      "media": 0.0863
+    }
+  },
+  "tiktok_imagenes": {
+    "brillo_medio": {
+      "p25": 0.3619,
+      "p50": 0.511,
+      "p75": 0.5849,
+      "media": 0.4704
+    },
+    "brillo_std": {
+      "p25": 0.1995,
+      "p50": 0.2378,
+      "p75": 0.2705,
+      "media": 0.2325
+    },
+    "saturacion_media": {
+      "p25": 0.2017,
+      "p50": 0.2768,
+      "p75": 0.3712,
+      "media": 0.3011
+    },
+    "nitidez_laplaciano": {
+      "p25": 514.9062,
+      "p50": 1125.4178,
+      "p75": 1956.8267,
+      "media": 1393.0084
+    },
+    "contraste_centro_borde": {
+      "p25": -0.0503,
+      "p50": 0.0198,
+      "p75": 0.1114,
+      "media": 0.0341
+    },
+    "num_rostros_detectados": {
+      "p25": 0.0,
+      "p50": 0.0,
+      "p75": 1.0,
+      "media": 0.2997
+    },
+    "densidad_texto_imagen": {
+      "p25": 0.0311,
+      "p50": 0.1071,
+      "p75": 0.2184,
+      "media": 0.1498
+    }
+  },
+  "instagram_imagenes": {
+    "brillo_medio": {
+      "p25": 0.4288,
+      "p50": 0.5384,
+      "p75": 0.6533,
+      "media": 0.538
+    },
+    "brillo_std": {
+      "p25": 0.2354,
+      "p50": 0.2742,
+      "p75": 0.3107,
+      "media": 0.2719
+    },
+    "saturacion_media": {
+      "p25": 0.1938,
+      "p50": 0.2967,
+      "p75": 0.4244,
+      "media": 0.3172
+    },
+    "nitidez_laplaciano": {
+      "p25": 829.352,
+      "p50": 1461.8768,
+      "p75": 2250.5869,
+      "media": 1906.5364
+    },
+    "contraste_centro_borde": {
+      "p25": -0.0876,
+      "p50": 0.026,
+      "p75": 0.1373,
+      "media": 0.0237
+    },
+    "num_rostros_detectados": {
+      "p25": 0.0,
+      "p50": 0.0,
+      "p75": 1.0,
+      "media": 0.5409
+    },
+    "densidad_texto_imagen": {
+      "p25": 0.0016,
+      "p50": 0.02,
+      "p75": 0.0822,
+      "media": 0.0688
+    }
+  },
+  "multired_imagenes": {
+    "brillo_medio": {
+      "p25": 0.3653,
+      "p50": 0.4835,
+      "p75": 0.5768,
+      "media": 0.4711
+    },
+    "brillo_std": {
+      "p25": 0.2361,
+      "p50": 0.2851,
+      "p75": 0.3354,
+      "media": 0.2814
+    },
+    "saturacion_media": {
+      "p25": 0.2272,
+      "p50": 0.3191,
+      "p75": 0.4313,
+      "media": 0.3347
+    },
+    "nitidez_laplaciano": {
+      "p25": 719.2285,
+      "p50": 1206.7688,
+      "p75": 1895.7359,
+      "media": 1492.1796
+    },
+    "contraste_centro_borde": {
+      "p25": -0.0078,
+      "p50": 0.1128,
+      "p75": 0.2194,
+      "media": 0.0998
+    },
+    "num_rostros_detectados": {
+      "p25": 0.0,
+      "p50": 0.0,
+      "p75": 1.0,
+      "media": 0.4809
+    },
+    "densidad_texto_imagen": {
+      "p25": 0.0048,
+      "p50": 0.0395,
+      "p75": 0.1532,
+      "media": 0.1013
+    }
+  }
+}

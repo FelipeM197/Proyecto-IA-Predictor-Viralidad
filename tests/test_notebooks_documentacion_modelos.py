@@ -13,6 +13,7 @@ NOTEBOOKS_MODELOS = [
     "02_modelo_youtube_texto.ipynb",
     "03_modelo_tiktok_texto.ipynb",
     "04_modelo_instagram_texto.ipynb",
+    "05_modelo_imagenes_cv.ipynb",
 ]
 
 PALABRAS_PROHIBIDAS_IA = [
@@ -91,7 +92,7 @@ def _texto_completo_notebook(ruta_nb: Path) -> str:
     return "\n".join(partes)
 
 
-def test_existencia_cuatro_notebooks_y_cero_markdown_externos():
+def test_existencia_cinco_notebooks_y_cero_markdown_externos():
     assert DIR_DOCS_MODELOS.is_dir(), "Falta carpeta notebooks/documentacion_modelos/"
 
     archivos_md = list(DIR_DOCS_MODELOS.rglob("*.md"))
@@ -147,6 +148,8 @@ def test_separacion_explicita_preentrenados_vs_pytorch_propio_y_boosting():
         )
         if "audio" in ruta_nb.name:
             assert "redaudioplrgrn" in txt_nb and "quantiletransformer" in txt_nb
+        elif "imagenes" in ruta_nb.name:
+            assert "mobilenetv3" in txt_nb and "redimagenconvolucionalgmu" in txt_nb
         else:
             assert "intfloat/multilingual-e5-small" in txt_nb and "redtextogmu" in txt_nb
 

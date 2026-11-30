@@ -77,7 +77,7 @@ def main() -> None:
 
     st.title("Predictor Multimodal de Engagement Pre-Publicacion")
     st.caption(
-        "Evaluacion calibrada de Audio y Texto mediante Fusion Tardia ponderada por ROC-AUC "
+        "Evaluacion calibrada de Audio, Texto e Imagen mediante Fusion Tardia ponderada por ROC-AUC "
         "y diagnostico accionable contra umbrales virales de produccion."
     )
 
@@ -139,12 +139,14 @@ def main() -> None:
             value=18,
         )
 
-    with st.expander("Rama Visual / Portada (Puerto reservado para Vision por Computador)"):
-        st.info(
-            "Espacio reservado para la futura carga de portada o miniatura. "
-            "El motor de Fusion Tardia ya expone el puerto desacoplado p_imagen "
-            "para integrar la probabilidad calibrada de la rama visual sin alterar el nucleo."
+    with st.expander("Rama Visual / Portada (Vision por Computador)"):
+        archivo_imagen = st.file_uploader(
+            "Sube una portada o miniatura (opcional)",
+            type=["jpg", "jpeg", "png", "webp"],
+            help="Se extraen 21 variables visuales en OpenCV y mapas espaciales con MobileNetV3-Large + RedImagenConvolucionalGMU.",
         )
+        if archivo_imagen is not None:
+            st.image(archivo_imagen, width=320)
 
     analizar = st.button("Analizar Publicacion", type="primary", use_container_width=True)
 
@@ -152,14 +154,15 @@ def main() -> None:
         return
 
     texto_limpio = texto_publicacion.strip()
-    if archivo_audio is None and not texto_limpio:
-        st.warning("Proporciona al menos un archivo de audio o un texto para ejecutar el analisis.")
+    if archivo_audio is None and not texto_limpio and archivo_imagen is None:
+        st.warning("Proporciona al menos un archivo de audio, una portada o un texto para ejecutar el analisis.")
         return
 
     with st.spinner("Ejecutando extraccion de caracteristicas e inferencia calibrada..."):
         motor = _cargar_motor_cacheado()
         bytes_audio = archivo_audio.getvalue() if archivo_audio is not None else None
         nombre_audio = archivo_audio.name if archivo_audio is not None else None
+        bytes_imagen = archivo_imagen.getvalue() if archivo_imagen is not None else None
         reporte = motor.predecir(
             plataforma=plataforma,
             texto=texto_limpio or None,
@@ -167,6 +170,7 @@ def main() -> None:
             audio=bytes_audio,
             genero_musical=genero_seleccionado,
             nombre_archivo_audio=nombre_audio,
+            imagen=bytes_imagen,
         )
         asesoria = generar_recomendaciones_asesor(reporte)
 
@@ -199,6 +203,15 @@ def main() -> None:
         st.caption(
             f"Metricas fisicas detectadas en audio: duracion analizada {metricas_audio.get('duracion_sec')} s, "
             f"tempo {metricas_audio.get('tempo_bpm')} BPM, silencio inicial {metricas_audio.get('silencio_inicial_sec')} s."
+        )
+
+    metricas_visuales: dict[str, float] = reporte.get("metricas_visuales_imagen", {})  # type: ignore[assignment]
+    if metricas_visuales:
+        st.caption(
+            f"Metricas visuales detectadas en portada: brillo medio {metricas_visuales.get('brillo_medio')}, "
+            f"saturacion media {metricas_visuales.get('saturacion_media')}, "
+            f"nitidez {metricas_visuales.get('nitidez_laplaciano')}, "
+            f"rostros detectados {metricas_visuales.get('num_rostros_detectados')}."
         )
 
     st.subheader("Diagnostico Tecnico contra Umbrales Virales (P25 - P75)")
