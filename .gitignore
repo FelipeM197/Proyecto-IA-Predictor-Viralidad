@@ -20,9 +20,14 @@ datos/crudos/*
 !datos/crudos/.gitkeep
 datos/medios/*
 !datos/medios/.gitkeep
+datos/procesados/embeddings_imagenes_cache/
 datos/procesados/*.csv
 datos/procesados/*
 !datos/procesados/.gitkeep
+*.jpg
+*.jpeg
+*.png
+*.webp
 
 # Modelos entrenados pesados y logs
 modelos_guardados/*.joblib
@@ -30,9 +35,12 @@ modelos_guardados/*.pkl
 !modelos_guardados/.gitkeep
 *.joblib
 *.parquet
-*.npy
 *.pkl
 *.pt
+*.pth
+*.npy
+*.npz
+*.onnx
 *.bin
 logs/
 logs/*.log
@@ -50,4 +58,5 @@ plan_*.md
 plan.zip
 *.zip
 contexto modelos/
+contexto respuesta/
 contexto respuesta/
