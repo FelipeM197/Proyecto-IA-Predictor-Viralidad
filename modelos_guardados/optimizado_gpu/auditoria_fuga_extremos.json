@@ -1,0 +1,247 @@
+{
+  "datasets": {
+    "youtube_texto": {
+      "pct_solapamiento_id": 0.0,
+      "pct_solapamiento_texto": 0.0,
+      "pct_solapamiento_autor": 0.0,
+      "ruta_parquet": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\datos\\procesados\\texto_extremos_youtube.parquet",
+      "n_features_x": 402,
+      "n_embeddings": 384,
+      "columnas_activas_no_emb": [
+        "tiene_texto_secundario",
+        "num_caracteres",
+        "num_palabras",
+        "longitud_media_palabra",
+        "densidad_lexica",
+        "num_hashtags",
+        "num_menciones",
+        "num_emojis",
+        "num_signos_pregunta",
+        "num_signos_exclamacion",
+        "num_digitos",
+        "ratio_mayusculas",
+        "tiene_url_texto",
+        "tiene_cta_texto",
+        "puntaje_sentimiento_lexico",
+        "hora_publicacion",
+        "longitud_gancho_50",
+        "ratio_hashtags_palabra"
+      ],
+      "columnas_prohibidas_detectadas": [],
+      "distribucion_val": {
+        "n": 4248,
+        "clase_0": 2006,
+        "clase_1": 2242,
+        "pct_clase_1": 52.78
+      },
+      "distribucion_test": {
+        "n": 4523,
+        "clase_0": 2293,
+        "clase_1": 2230,
+        "pct_clase_1": 49.3
+      },
+      "prueba_alineacion_embeddings": {
+        "auc_solo_lexicas": 0.836916,
+        "auc_solo_embeddings": 0.950185,
+        "alerta_desalineacion_embeddings": false
+      }
+    },
+    "tiktok_texto": {
+      "pct_solapamiento_id": 0.0,
+      "pct_solapamiento_texto": 0.0,
+      "pct_solapamiento_autor": 0.0,
+      "ruta_parquet": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\datos\\procesados\\texto_extremos_tiktok.parquet",
+      "n_features_x": 402,
+      "n_embeddings": 384,
+      "columnas_activas_no_emb": [
+        "tiene_texto_secundario",
+        "num_caracteres",
+        "num_palabras",
+        "longitud_media_palabra",
+        "densidad_lexica",
+        "num_hashtags",
+        "num_menciones",
+        "num_emojis",
+        "num_signos_pregunta",
+        "num_signos_exclamacion",
+        "num_digitos",
+        "ratio_mayusculas",
+        "tiene_url_texto",
+        "tiene_cta_texto",
+        "puntaje_sentimiento_lexico",
+        "hora_publicacion",
+        "longitud_gancho_50",
+        "ratio_hashtags_palabra"
+      ],
+      "columnas_prohibidas_detectadas": [],
+      "distribucion_val": {
+        "n": 2062,
+        "clase_0": 1111,
+        "clase_1": 951,
+        "pct_clase_1": 46.12
+      },
+      "distribucion_test": {
+        "n": 2179,
+        "clase_0": 929,
+        "clase_1": 1250,
+        "pct_clase_1": 57.37
+      },
+      "prueba_alineacion_embeddings": {
+        "auc_solo_lexicas": 0.550211,
+        "auc_solo_embeddings": 0.73422,
+        "alerta_desalineacion_embeddings": false
+      }
+    },
+    "instagram_texto": {
+      "pct_solapamiento_id": 0.0,
+      "pct_solapamiento_texto": 0.0,
+      "pct_solapamiento_autor": 0.0,
+      "ruta_parquet": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\datos\\procesados\\texto_extremos_instagram.parquet",
+      "n_features_x": 413,
+      "n_embeddings": 384,
+      "columnas_activas_no_emb": [
+        "num_caracteres",
+        "num_palabras",
+        "longitud_media_palabra",
+        "densidad_lexica",
+        "num_hashtags",
+        "num_menciones",
+        "num_emojis",
+        "num_signos_pregunta",
+        "num_signos_exclamacion",
+        "num_digitos",
+        "ratio_mayusculas",
+        "tiene_url_texto",
+        "tiene_cta_texto",
+        "puntaje_sentimiento_lexico",
+        "post_type_video",
+        "cat_desc_arts_&_culture",
+        "cat_desc_celebrity_&_pop_culture",
+        "cat_desc_diaries_&_daily_life",
+        "cat_desc_fashion_&_style",
+        "cat_desc_film_tv_&_video",
+        "cat_desc_food_&_dining",
+        "cat_desc_music",
+        "cat_desc_news_&_social_concern",
+        "cat_desc_otros",
+        "cat_desc_sports",
+        "cat_desc_travel_&_adventure",
+        "hora_publicacion",
+        "longitud_gancho_50",
+        "ratio_hashtags_palabra"
+      ],
+      "columnas_prohibidas_detectadas": [],
+      "distribucion_val": {
+        "n": 2244,
+        "clase_0": 1083,
+        "clase_1": 1161,
+        "pct_clase_1": 51.74
+      },
+      "distribucion_test": {
+        "n": 2273,
+        "clase_0": 1149,
+        "clase_1": 1124,
+        "pct_clase_1": 49.45
+      },
+      "prueba_alineacion_embeddings": {
+        "auc_solo_lexicas": 0.657907,
+        "auc_solo_embeddings": 0.672878,
+        "alerta_desalineacion_embeddings": false
+      }
+    },
+    "audio_canciones": {
+      "pct_solapamiento_id": 0.0,
+      "pct_solapamiento_texto": 0.0,
+      "pct_solapamiento_autor": 0.0,
+      "ruta_parquet": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\datos\\procesados\\audio_extremos_calibrado.parquet",
+      "n_features_x": 28,
+      "n_embeddings": 0,
+      "columnas_activas_no_emb": [
+        "duration",
+        "danceability",
+        "energy",
+        "key",
+        "loudness",
+        "mode",
+        "speechiness",
+        "acousticness",
+        "instrumentalness",
+        "liveness",
+        "valence",
+        "tempo",
+        "indice_impacto",
+        "densidad_ritmica",
+        "contraste_emocional",
+        "ratio_voz_acustica",
+        "duracion_log",
+        "gen_acustico_folk",
+        "gen_electronica_dance",
+        "gen_hip_hop_rap",
+        "gen_indie_alternativo",
+        "gen_jazz_clasica",
+        "gen_latino_reggaeton",
+        "gen_metal_punk",
+        "gen_otros",
+        "gen_pop",
+        "gen_r_and_b_soul",
+        "gen_rock"
+      ],
+      "columnas_prohibidas_detectadas": [],
+      "distribucion_val": {
+        "n": 4075,
+        "clase_0": 2098,
+        "clase_1": 1977,
+        "pct_clase_1": 48.52
+      },
+      "distribucion_test": {
+        "n": 3753,
+        "clase_0": 1959,
+        "clase_1": 1794,
+        "pct_clase_1": 47.8
+      }
+    },
+    "tiktok_pistas": {
+      "pct_solapamiento_id": 0.0,
+      "pct_solapamiento_texto": 0.0,
+      "pct_solapamiento_autor": 0.0,
+      "ruta_parquet": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\datos\\procesados\\tiktok_pistas_extremos_calibrado.parquet",
+      "n_features_x": 20,
+      "n_embeddings": 0,
+      "columnas_activas_no_emb": [
+        "duration",
+        "danceability",
+        "energy",
+        "key",
+        "loudness",
+        "mode",
+        "speechiness",
+        "acousticness",
+        "instrumentalness",
+        "liveness",
+        "valence",
+        "tempo",
+        "indice_impacto",
+        "densidad_ritmica",
+        "contraste_emocional",
+        "ratio_voz_acustica",
+        "duracion_log",
+        "gen_electronica_dance",
+        "gen_otros",
+        "gen_pop"
+      ],
+      "columnas_prohibidas_detectadas": [],
+      "distribucion_val": {
+        "n": 285,
+        "clase_0": 168,
+        "clase_1": 117,
+        "pct_clase_1": 41.05
+      },
+      "distribucion_test": {
+        "n": 287,
+        "clase_0": 164,
+        "clase_1": 123,
+        "pct_clase_1": 42.86
+      }
+    }
+  }
+}

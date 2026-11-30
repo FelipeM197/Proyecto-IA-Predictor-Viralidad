@@ -1,0 +1,1101 @@
+{
+  "dispositivo": "cuda",
+  "gpu_nombre": "NVIDIA GeForce RTX 4060",
+  "datasets": {
+    "audio_canciones": {
+      "rama": "Audio",
+      "arquitectura_pytorch": "RedAudioPLRGRN",
+      "dispositivo": "cuda",
+      "n_features": 28,
+      "n_train": 18267,
+      "n_val": 4075,
+      "n_test": 3753,
+      "epocas_promedio_pytorch": 23.3,
+      "temperatura_pytorch": 0.952509,
+      "umbral_tau_pytorch": 0.49,
+      "umbral_tau_ensamble": 0.49,
+      "pesos_ensamble": {
+        "pytorch": 0.3057,
+        "xgboost": 0.1561,
+        "lightgbm": 0.264,
+        "catboost": 0.2742
+      },
+      "calibracion_brier_test": {
+        "pytorch_antes": 0.184115,
+        "pytorch_despues": 0.184131,
+        "ensamble_antes": 0.180744,
+        "ensamble_despues": 0.18082
+      },
+      "test": {
+        "pytorch": {
+          "accuracy": 0.708766,
+          "f1_score": 0.732305,
+          "roc_auc": 0.793308,
+          "log_loss": 0.54037,
+          "brier_score": 0.184131,
+          "precision": 0.653124,
+          "recall": 0.833333,
+          "matriz_confusion": [
+            [
+              1165,
+              794
+            ],
+            [
+              299,
+              1495
+            ]
+          ]
+        },
+        "xgboost": {
+          "accuracy": 0.721556,
+          "f1_score": 0.725794,
+          "roc_auc": 0.795398,
+          "log_loss": 0.537063,
+          "brier_score": 0.182297,
+          "precision": 0.685672,
+          "recall": 0.770903,
+          "matriz_confusion": [
+            [
+              1325,
+              634
+            ],
+            [
+              411,
+              1383
+            ]
+          ]
+        },
+        "lightgbm": {
+          "accuracy": 0.722089,
+          "f1_score": 0.73655,
+          "roc_auc": 0.792965,
+          "log_loss": 0.542142,
+          "brier_score": 0.183514,
+          "precision": 0.673441,
+          "recall": 0.812709,
+          "matriz_confusion": [
+            [
+              1252,
+              707
+            ],
+            [
+              336,
+              1458
+            ]
+          ]
+        },
+        "catboost": {
+          "accuracy": 0.710631,
+          "f1_score": 0.740316,
+          "roc_auc": 0.795544,
+          "log_loss": 0.540204,
+          "brier_score": 0.182749,
+          "precision": 0.648241,
+          "recall": 0.862876,
+          "matriz_confusion": [
+            [
+              1119,
+              840
+            ],
+            [
+              246,
+              1548
+            ]
+          ]
+        },
+        "ensamble": {
+          "accuracy": 0.720757,
+          "f1_score": 0.739174,
+          "roc_auc": 0.801078,
+          "log_loss": 0.532803,
+          "brier_score": 0.18082,
+          "precision": 0.667716,
+          "recall": 0.827759,
+          "matriz_confusion": [
+            [
+              1220,
+              739
+            ],
+            [
+              309,
+              1485
+            ]
+          ]
+        }
+      },
+      "top_5_factores": [
+        {
+          "feature": "instrumentalness",
+          "importancia": 0.331593
+        },
+        {
+          "feature": "acousticness",
+          "importancia": 0.216853
+        },
+        {
+          "feature": "loudness",
+          "importancia": 0.213583
+        },
+        {
+          "feature": "energy",
+          "importancia": 0.171377
+        },
+        {
+          "feature": "valence",
+          "importancia": 0.16381
+        }
+      ],
+      "ejemplos_test": [
+        {
+          "indice_test": 60,
+          "clase_real": 0,
+          "clase_predicha": 1,
+          "probabilidad_pytorch": 0.58559,
+          "probabilidad_ensamble": 0.605041,
+          "score_engagement": 60.5,
+          "nivel_visual": "Medio",
+          "top_3_factores": [
+            {
+              "factor": "instrumentalness",
+              "contribucion": 0.3318
+            },
+            {
+              "factor": "loudness",
+              "contribucion": 0.1986
+            },
+            {
+              "factor": "valence",
+              "contribucion": -0.1769
+            }
+          ]
+        },
+        {
+          "indice_test": 350,
+          "clase_real": 1,
+          "clase_predicha": 1,
+          "probabilidad_pytorch": 0.631407,
+          "probabilidad_ensamble": 0.499881,
+          "score_engagement": 49.99,
+          "nivel_visual": "Medio",
+          "top_3_factores": [
+            {
+              "factor": "loudness",
+              "contribucion": 0.3347
+            },
+            {
+              "factor": "acousticness",
+              "contribucion": -0.2476
+            },
+            {
+              "factor": "tempo",
+              "contribucion": 0.2462
+            }
+          ]
+        },
+        {
+          "indice_test": 0,
+          "clase_real": 1,
+          "clase_predicha": 1,
+          "probabilidad_pytorch": 0.643475,
+          "probabilidad_ensamble": 0.622734,
+          "score_engagement": 62.27,
+          "nivel_visual": "Medio",
+          "top_3_factores": [
+            {
+              "factor": "instrumentalness",
+              "contribucion": 0.2774
+            },
+            {
+              "factor": "tempo",
+              "contribucion": -0.2222
+            },
+            {
+              "factor": "energy",
+              "contribucion": 0.1754
+            }
+          ]
+        }
+      ],
+      "rutas_artefactos": {
+        "modelo_pytorch": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\optimizado_gpu\\red_pytorch_audio_canciones.pt",
+        "ensamble_joblib": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\optimizado_gpu\\ensamble_audio_canciones.joblib"
+      }
+    },
+    "tiktok_pistas": {
+      "rama": "Audio",
+      "arquitectura_pytorch": "RedAudioPLRGRN",
+      "dispositivo": "cuda",
+      "n_features": 20,
+      "n_train": 1149,
+      "n_val": 285,
+      "n_test": 287,
+      "epocas_promedio_pytorch": 26.3,
+      "temperatura_pytorch": 0.871593,
+      "umbral_tau_pytorch": 0.53,
+      "umbral_tau_ensamble": 0.45,
+      "pesos_ensamble": {
+        "pytorch": 0.0,
+        "xgboost": 0.4459,
+        "lightgbm": 0.0,
+        "catboost": 0.5541
+      },
+      "calibracion_brier_test": {
+        "pytorch_antes": 0.222575,
+        "pytorch_despues": 0.22465,
+        "ensamble_antes": 0.223937,
+        "ensamble_despues": 0.230058
+      },
+      "test": {
+        "pytorch": {
+          "accuracy": 0.61324,
+          "f1_score": 0.554217,
+          "roc_auc": 0.676681,
+          "log_loss": 0.64141,
+          "brier_score": 0.22465,
+          "precision": 0.547619,
+          "recall": 0.560976,
+          "matriz_confusion": [
+            [
+              107,
+              57
+            ],
+            [
+              54,
+              69
+            ]
+          ]
+        },
+        "xgboost": {
+          "accuracy": 0.637631,
+          "f1_score": 0.509434,
+          "roc_auc": 0.673186,
+          "log_loss": 0.743897,
+          "brier_score": 0.236045,
+          "precision": 0.606742,
+          "recall": 0.439024,
+          "matriz_confusion": [
+            [
+              129,
+              35
+            ],
+            [
+              69,
+              54
+            ]
+          ]
+        },
+        "lightgbm": {
+          "accuracy": 0.627178,
+          "f1_score": 0.580392,
+          "roc_auc": 0.674822,
+          "log_loss": 0.736546,
+          "brier_score": 0.232225,
+          "precision": 0.560606,
+          "recall": 0.601626,
+          "matriz_confusion": [
+            [
+              106,
+              58
+            ],
+            [
+              49,
+              74
+            ]
+          ]
+        },
+        "catboost": {
+          "accuracy": 0.634146,
+          "f1_score": 0.597701,
+          "roc_auc": 0.679159,
+          "log_loss": 0.778231,
+          "brier_score": 0.232901,
+          "precision": 0.565217,
+          "recall": 0.634146,
+          "matriz_confusion": [
+            [
+              104,
+              60
+            ],
+            [
+              45,
+              78
+            ]
+          ]
+        },
+        "ensamble": {
+          "accuracy": 0.620209,
+          "f1_score": 0.532189,
+          "roc_auc": 0.687438,
+          "log_loss": 0.694977,
+          "brier_score": 0.230058,
+          "precision": 0.563636,
+          "recall": 0.504065,
+          "matriz_confusion": [
+            [
+              116,
+              48
+            ],
+            [
+              61,
+              62
+            ]
+          ]
+        }
+      },
+      "top_5_factores": [
+        {
+          "feature": "loudness",
+          "importancia": 0.533107
+        },
+        {
+          "feature": "duration",
+          "importancia": 0.285402
+        },
+        {
+          "feature": "densidad_ritmica",
+          "importancia": 0.246284
+        },
+        {
+          "feature": "acousticness",
+          "importancia": 0.172395
+        },
+        {
+          "feature": "instrumentalness",
+          "importancia": 0.16376
+        }
+      ],
+      "ejemplos_test": [
+        {
+          "indice_test": 8,
+          "clase_real": 0,
+          "clase_predicha": 1,
+          "probabilidad_pytorch": 0.775057,
+          "probabilidad_ensamble": 0.808558,
+          "score_engagement": 80.86,
+          "nivel_visual": "Alto",
+          "top_3_factores": [
+            {
+              "factor": "loudness",
+              "contribucion": 0.6482
+            },
+            {
+              "factor": "liveness",
+              "contribucion": 0.3991
+            },
+            {
+              "factor": "contraste_emocional",
+              "contribucion": -0.2198
+            }
+          ]
+        },
+        {
+          "indice_test": 117,
+          "clase_real": 0,
+          "clase_predicha": 1,
+          "probabilidad_pytorch": 0.614374,
+          "probabilidad_ensamble": 0.501891,
+          "score_engagement": 50.19,
+          "nivel_visual": "Medio",
+          "top_3_factores": [
+            {
+              "factor": "densidad_ritmica",
+              "contribucion": 0.3567
+            },
+            {
+              "factor": "acousticness",
+              "contribucion": -0.2745
+            },
+            {
+              "factor": "duration",
+              "contribucion": 0.1873
+            }
+          ]
+        },
+        {
+          "indice_test": 0,
+          "clase_real": 1,
+          "clase_predicha": 1,
+          "probabilidad_pytorch": 0.711059,
+          "probabilidad_ensamble": 0.828961,
+          "score_engagement": 82.9,
+          "nivel_visual": "Alto",
+          "top_3_factores": [
+            {
+              "factor": "loudness",
+              "contribucion": 0.7327
+            },
+            {
+              "factor": "densidad_ritmica",
+              "contribucion": 0.2946
+            },
+            {
+              "factor": "duration",
+              "contribucion": 0.2607
+            }
+          ]
+        }
+      ],
+      "rutas_artefactos": {
+        "modelo_pytorch": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\optimizado_gpu\\red_pytorch_tiktok_pistas.pt",
+        "ensamble_joblib": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\optimizado_gpu\\ensamble_tiktok_pistas.joblib"
+      }
+    },
+    "youtube_texto": {
+      "rama": "Texto",
+      "arquitectura_pytorch": "RedTextoGMU",
+      "dispositivo": "cuda",
+      "n_features": 402,
+      "n_train": 21870,
+      "n_val": 4248,
+      "n_test": 4523,
+      "epocas_promedio_pytorch": 27.3,
+      "temperatura_pytorch": 1.023533,
+      "umbral_tau_pytorch": 0.62,
+      "umbral_tau_ensamble": 0.44,
+      "pesos_ensamble": {
+        "pytorch": 0.4635,
+        "xgboost": 0.1667,
+        "lightgbm": 0.3698,
+        "catboost": 0.0
+      },
+      "calibracion_brier_test": {
+        "pytorch_antes": 0.061016,
+        "pytorch_despues": 0.060929,
+        "ensamble_antes": 0.061409,
+        "ensamble_despues": 0.059305
+      },
+      "test": {
+        "pytorch": {
+          "accuracy": 0.92107,
+          "f1_score": 0.92033,
+          "roc_auc": 0.972703,
+          "log_loss": 0.212184,
+          "brier_score": 0.060929,
+          "precision": 0.916037,
+          "recall": 0.924664,
+          "matriz_confusion": [
+            [
+              2104,
+              189
+            ],
+            [
+              168,
+              2062
+            ]
+          ]
+        },
+        "xgboost": {
+          "accuracy": 0.908247,
+          "f1_score": 0.909527,
+          "roc_auc": 0.969378,
+          "log_loss": 0.226852,
+          "brier_score": 0.068717,
+          "precision": 0.885023,
+          "recall": 0.935426,
+          "matriz_confusion": [
+            [
+              2022,
+              271
+            ],
+            [
+              144,
+              2086
+            ]
+          ]
+        },
+        "lightgbm": {
+          "accuracy": 0.904267,
+          "f1_score": 0.906902,
+          "roc_auc": 0.969906,
+          "log_loss": 0.228946,
+          "brier_score": 0.067953,
+          "precision": 0.871128,
+          "recall": 0.94574,
+          "matriz_confusion": [
+            [
+              1981,
+              312
+            ],
+            [
+              121,
+              2109
+            ]
+          ]
+        },
+        "catboost": {
+          "accuracy": 0.902719,
+          "f1_score": 0.904098,
+          "roc_auc": 0.965323,
+          "log_loss": 0.242823,
+          "brier_score": 0.072081,
+          "precision": 0.879559,
+          "recall": 0.930045,
+          "matriz_confusion": [
+            [
+              2009,
+              284
+            ],
+            [
+              156,
+              2074
+            ]
+          ]
+        },
+        "ensamble": {
+          "accuracy": 0.916869,
+          "f1_score": 0.918931,
+          "roc_auc": 0.975654,
+          "log_loss": 0.204169,
+          "brier_score": 0.059305,
+          "precision": 0.884967,
+          "recall": 0.955605,
+          "matriz_confusion": [
+            [
+              2016,
+              277
+            ],
+            [
+              99,
+              2131
+            ]
+          ]
+        }
+      },
+      "top_5_factores": [
+        {
+          "feature": "num_menciones",
+          "importancia": 0.398862
+        },
+        {
+          "feature": "longitud_media_palabra",
+          "importancia": 0.346389
+        },
+        {
+          "feature": "densidad_lexica",
+          "importancia": 0.276157
+        },
+        {
+          "feature": "emb_253",
+          "importancia": 0.258271
+        },
+        {
+          "feature": "emb_208",
+          "importancia": 0.224646
+        }
+      ],
+      "ejemplos_test": [
+        {
+          "indice_test": 0,
+          "clase_real": 0,
+          "clase_predicha": 1,
+          "probabilidad_pytorch": 0.899309,
+          "probabilidad_ensamble": 0.840187,
+          "score_engagement": 84.02,
+          "nivel_visual": "Alto",
+          "top_3_factores": [
+            {
+              "factor": "longitud_media_palabra",
+              "contribucion": -0.4471
+            },
+            {
+              "factor": "tiene_url_texto",
+              "contribucion": -0.3677
+            },
+            {
+              "factor": "emb_293",
+              "contribucion": 0.2786
+            }
+          ]
+        },
+        {
+          "indice_test": 2537,
+          "clase_real": 0,
+          "clase_predicha": 1,
+          "probabilidad_pytorch": 0.368519,
+          "probabilidad_ensamble": 0.500224,
+          "score_engagement": 50.02,
+          "nivel_visual": "Medio",
+          "top_3_factores": [
+            {
+              "factor": "emb_195",
+              "contribucion": -0.4186
+            },
+            {
+              "factor": "emb_253",
+              "contribucion": 0.4156
+            },
+            {
+              "factor": "emb_284",
+              "contribucion": -0.3765
+            }
+          ]
+        },
+        {
+          "indice_test": 32,
+          "clase_real": 1,
+          "clase_predicha": 0,
+          "probabilidad_pytorch": 0.621747,
+          "probabilidad_ensamble": 0.429105,
+          "score_engagement": 42.91,
+          "nivel_visual": "Medio",
+          "top_3_factores": [
+            {
+              "factor": "hora_publicacion",
+              "contribucion": -0.4812
+            },
+            {
+              "factor": "num_menciones",
+              "contribucion": -0.2822
+            },
+            {
+              "factor": "emb_208",
+              "contribucion": -0.2438
+            }
+          ]
+        }
+      ],
+      "rutas_artefactos": {
+        "modelo_pytorch": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\optimizado_gpu\\red_pytorch_youtube_texto.pt",
+        "ensamble_joblib": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\optimizado_gpu\\ensamble_youtube_texto.joblib"
+      }
+    },
+    "instagram_texto": {
+      "rama": "Texto",
+      "arquitectura_pytorch": "RedTextoGMU",
+      "dispositivo": "cuda",
+      "n_features": 413,
+      "n_train": 10666,
+      "n_val": 2244,
+      "n_test": 2273,
+      "epocas_promedio_pytorch": 27.3,
+      "temperatura_pytorch": 1.043815,
+      "umbral_tau_pytorch": 0.53,
+      "umbral_tau_ensamble": 0.5,
+      "pesos_ensamble": {
+        "pytorch": 0.2389,
+        "xgboost": 0.3788,
+        "lightgbm": 0.2887,
+        "catboost": 0.0936
+      },
+      "calibracion_brier_test": {
+        "pytorch_antes": 0.222011,
+        "pytorch_despues": 0.221937,
+        "ensamble_antes": 0.218485,
+        "ensamble_despues": 0.218077
+      },
+      "test": {
+        "pytorch": {
+          "accuracy": 0.633084,
+          "f1_score": 0.59593,
+          "roc_auc": 0.688635,
+          "log_loss": 0.633352,
+          "brier_score": 0.221937,
+          "precision": 0.654255,
+          "recall": 0.547153,
+          "matriz_confusion": [
+            [
+              824,
+              325
+            ],
+            [
+              509,
+              615
+            ]
+          ]
+        },
+        "xgboost": {
+          "accuracy": 0.627365,
+          "f1_score": 0.665878,
+          "roc_auc": 0.693951,
+          "log_loss": 0.630804,
+          "brier_score": 0.220997,
+          "precision": 0.598157,
+          "recall": 0.75089,
+          "matriz_confusion": [
+            [
+              582,
+              567
+            ],
+            [
+              280,
+              844
+            ]
+          ]
+        },
+        "lightgbm": {
+          "accuracy": 0.637923,
+          "f1_score": 0.617743,
+          "roc_auc": 0.695769,
+          "log_loss": 0.63547,
+          "brier_score": 0.220383,
+          "precision": 0.646259,
+          "recall": 0.591637,
+          "matriz_confusion": [
+            [
+              785,
+              364
+            ],
+            [
+              459,
+              665
+            ]
+          ]
+        },
+        "catboost": {
+          "accuracy": 0.623405,
+          "f1_score": 0.636054,
+          "roc_auc": 0.689077,
+          "log_loss": 0.632621,
+          "brier_score": 0.221996,
+          "precision": 0.609121,
+          "recall": 0.66548,
+          "matriz_confusion": [
+            [
+              669,
+              480
+            ],
+            [
+              376,
+              748
+            ]
+          ]
+        },
+        "ensamble": {
+          "accuracy": 0.638803,
+          "f1_score": 0.653147,
+          "roc_auc": 0.705497,
+          "log_loss": 0.624691,
+          "brier_score": 0.218077,
+          "precision": 0.621883,
+          "recall": 0.687722,
+          "matriz_confusion": [
+            [
+              679,
+              470
+            ],
+            [
+              351,
+              773
+            ]
+          ]
+        }
+      },
+      "top_5_factores": [
+        {
+          "feature": "ratio_mayusculas",
+          "importancia": 0.182919
+        },
+        {
+          "feature": "emb_253",
+          "importancia": 0.088373
+        },
+        {
+          "feature": "post_type_video",
+          "importancia": 0.080069
+        },
+        {
+          "feature": "emb_358",
+          "importancia": 0.076187
+        },
+        {
+          "feature": "emb_348",
+          "importancia": 0.068138
+        }
+      ],
+      "ejemplos_test": [
+        {
+          "indice_test": 0,
+          "clase_real": 0,
+          "clase_predicha": 1,
+          "probabilidad_pytorch": 0.812697,
+          "probabilidad_ensamble": 0.922852,
+          "score_engagement": 92.29,
+          "nivel_visual": "Alto",
+          "top_3_factores": [
+            {
+              "factor": "ratio_mayusculas",
+              "contribucion": 0.4189
+            },
+            {
+              "factor": "emb_253",
+              "contribucion": 0.1556
+            },
+            {
+              "factor": "emb_350",
+              "contribucion": 0.0869
+            }
+          ]
+        },
+        {
+          "indice_test": 1588,
+          "clase_real": 1,
+          "clase_predicha": 1,
+          "probabilidad_pytorch": 0.402039,
+          "probabilidad_ensamble": 0.500068,
+          "score_engagement": 50.01,
+          "nivel_visual": "Medio",
+          "top_3_factores": [
+            {
+              "factor": "emb_358",
+              "contribucion": 0.1551
+            },
+            {
+              "factor": "ratio_mayusculas",
+              "contribucion": -0.1357
+            },
+            {
+              "factor": "longitud_media_palabra",
+              "contribucion": 0.1257
+            }
+          ]
+        },
+        {
+          "indice_test": 8,
+          "clase_real": 1,
+          "clase_predicha": 1,
+          "probabilidad_pytorch": 0.620558,
+          "probabilidad_ensamble": 0.626376,
+          "score_engagement": 62.64,
+          "nivel_visual": "Medio",
+          "top_3_factores": [
+            {
+              "factor": "ratio_mayusculas",
+              "contribucion": -0.1699
+            },
+            {
+              "factor": "emb_174",
+              "contribucion": 0.1508
+            },
+            {
+              "factor": "emb_358",
+              "contribucion": 0.1282
+            }
+          ]
+        }
+      ],
+      "rutas_artefactos": {
+        "modelo_pytorch": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\optimizado_gpu\\red_pytorch_instagram_texto.pt",
+        "ensamble_joblib": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\optimizado_gpu\\ensamble_instagram_texto.joblib"
+      }
+    },
+    "tiktok_texto": {
+      "rama": "Texto",
+      "arquitectura_pytorch": "RedTextoGMU",
+      "dispositivo": "cuda",
+      "n_features": 402,
+      "n_train": 10235,
+      "n_val": 2062,
+      "n_test": 2179,
+      "epocas_promedio_pytorch": 24.0,
+      "temperatura_pytorch": 1.182993,
+      "umbral_tau_pytorch": 0.45,
+      "umbral_tau_ensamble": 0.46,
+      "pesos_ensamble": {
+        "pytorch": 0.2047,
+        "xgboost": 0.6945,
+        "lightgbm": 0.1008,
+        "catboost": 0.0
+      },
+      "calibracion_brier_test": {
+        "pytorch_antes": 0.207804,
+        "pytorch_despues": 0.207416,
+        "ensamble_antes": 0.201783,
+        "ensamble_despues": 0.206577
+      },
+      "test": {
+        "pytorch": {
+          "accuracy": 0.698486,
+          "f1_score": 0.744059,
+          "roc_auc": 0.743822,
+          "log_loss": 0.601859,
+          "brier_score": 0.207416,
+          "precision": 0.725133,
+          "recall": 0.764,
+          "matriz_confusion": [
+            [
+              567,
+              362
+            ],
+            [
+              295,
+              955
+            ]
+          ]
+        },
+        "xgboost": {
+          "accuracy": 0.694355,
+          "f1_score": 0.761632,
+          "roc_auc": 0.730814,
+          "log_loss": 0.644131,
+          "brier_score": 0.208848,
+          "precision": 0.689119,
+          "recall": 0.8512,
+          "matriz_confusion": [
+            [
+              449,
+              480
+            ],
+            [
+              186,
+              1064
+            ]
+          ]
+        },
+        "lightgbm": {
+          "accuracy": 0.693437,
+          "f1_score": 0.744061,
+          "roc_auc": 0.735182,
+          "log_loss": 0.622066,
+          "brier_score": 0.208338,
+          "precision": 0.713971,
+          "recall": 0.7768,
+          "matriz_confusion": [
+            [
+              540,
+              389
+            ],
+            [
+              279,
+              971
+            ]
+          ]
+        },
+        "catboost": {
+          "accuracy": 0.689766,
+          "f1_score": 0.746627,
+          "roc_auc": 0.731632,
+          "log_loss": 0.639967,
+          "brier_score": 0.209114,
+          "precision": 0.702398,
+          "recall": 0.7968,
+          "matriz_confusion": [
+            [
+              507,
+              422
+            ],
+            [
+              254,
+              996
+            ]
+          ]
+        },
+        "ensamble": {
+          "accuracy": 0.703075,
+          "f1_score": 0.758312,
+          "roc_auc": 0.740658,
+          "log_loss": 0.603952,
+          "brier_score": 0.206577,
+          "precision": 0.711282,
+          "recall": 0.812,
+          "matriz_confusion": [
+            [
+              517,
+              412
+            ],
+            [
+              235,
+              1015
+            ]
+          ]
+        }
+      },
+      "top_5_factores": [
+        {
+          "feature": "emb_149",
+          "importancia": 0.187287
+        },
+        {
+          "feature": "emb_053",
+          "importancia": 0.149248
+        },
+        {
+          "feature": "emb_168",
+          "importancia": 0.115469
+        },
+        {
+          "feature": "emb_359",
+          "importancia": 0.099612
+        },
+        {
+          "feature": "emb_027",
+          "importancia": 0.080961
+        }
+      ],
+      "ejemplos_test": [
+        {
+          "indice_test": 26,
+          "clase_real": 0,
+          "clase_predicha": 0,
+          "probabilidad_pytorch": 0.126858,
+          "probabilidad_ensamble": 0.073978,
+          "score_engagement": 7.4,
+          "nivel_visual": "Bajo",
+          "top_3_factores": [
+            {
+              "factor": "emb_149",
+              "contribucion": -0.2644
+            },
+            {
+              "factor": "num_signos_exclamacion",
+              "contribucion": -0.2352
+            },
+            {
+              "factor": "emb_013",
+              "contribucion": 0.1646
+            }
+          ]
+        },
+        {
+          "indice_test": 573,
+          "clase_real": 1,
+          "clase_predicha": 1,
+          "probabilidad_pytorch": 0.45245,
+          "probabilidad_ensamble": 0.499868,
+          "score_engagement": 49.99,
+          "nivel_visual": "Medio",
+          "top_3_factores": [
+            {
+              "factor": "emb_007",
+              "contribucion": -0.2124
+            },
+            {
+              "factor": "emb_338",
+              "contribucion": -0.1133
+            },
+            {
+              "factor": "emb_188",
+              "contribucion": -0.1061
+            }
+          ]
+        },
+        {
+          "indice_test": 0,
+          "clase_real": 1,
+          "clase_predicha": 1,
+          "probabilidad_pytorch": 0.681789,
+          "probabilidad_ensamble": 0.69558,
+          "score_engagement": 69.56,
+          "nivel_visual": "Medio",
+          "top_3_factores": [
+            {
+              "factor": "emb_007",
+              "contribucion": -0.2398
+            },
+            {
+              "factor": "emb_285",
+              "contribucion": 0.1742
+            },
+            {
+              "factor": "emb_053",
+              "contribucion": 0.1495
+            }
+          ]
+        }
+      ],
+      "rutas_artefactos": {
+        "modelo_pytorch": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\optimizado_gpu\\red_pytorch_tiktok_texto.pt",
+        "ensamble_joblib": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\optimizado_gpu\\ensamble_tiktok_texto.joblib"
+      }
+    }
+  }
+}

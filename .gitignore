@@ -30,6 +30,7 @@ modelos_guardados/*.pkl
 !modelos_guardados/.gitkeep
 *.joblib
 *.parquet
+*.npy
 *.pkl
 *.pt
 *.bin
