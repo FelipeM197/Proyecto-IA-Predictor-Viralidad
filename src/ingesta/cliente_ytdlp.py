@@ -1,6 +1,8 @@
 import os
+import re
 import shutil
 import sys
+import uuid
 from pathlib import Path
 import yt_dlp
 from yt_dlp.utils import DownloadError, ExtractorError
@@ -105,4 +107,118 @@ def descargar_audio_url(
             "url_origen": url.strip(),
             "ruta_audio": None,
             "motivo_error": motivo,
+        }
+
+
+def _construir_texto_sugerido(titulo: str, descripcion: str) -> str:
+    partes: list[str] = []
+    if titulo:
+        partes.append(titulo.strip())
+    if descripcion:
+        desc_limpia = re.sub(r"\s+", " ", descripcion).strip()
+        if desc_limpia and desc_limpia.lower() != titulo.strip().lower():
+            partes.append(desc_limpia[:400])
+    return "\n".join(partes).strip()
+
+
+def descargar_publicacion_mp3(
+    url: str,
+    directorio_destino: Path | None = None,
+) -> dict[str, object]:
+    """Descarga el audio de una publicacion web y lo convierte a MP3 con yt-dlp."""
+    url_limpia = url.strip() if isinstance(url, str) else ""
+    if not url_limpia.startswith(("http://", "https://")):
+        return {
+            "exito": False,
+            "url_origen": url_limpia,
+            "ruta_audio": None,
+            "nombre_archivo": None,
+            "bytes_audio": None,
+            "titulo": "",
+            "descripcion": "",
+            "texto_sugerido": "",
+            "motivo_error": "Ingresa un enlace valido que comience con http:// o https://.",
+        }
+
+    carpeta = (
+        directorio_destino
+        if directorio_destino is not None
+        else settings.DATOS_MEDIOS_DIR
+    )
+    carpeta.mkdir(parents=True, exist_ok=True)
+    id_temp = f"pub_{uuid.uuid4().hex[:10]}"
+    plantilla_salida = str(carpeta / f"{id_temp}.%(ext)s")
+    ruta_mp3 = carpeta / f"{id_temp}.mp3"
+
+    ruta_ffmpeg = _resolver_ruta_ffmpeg()
+    opciones: dict = {
+        "format": "bestaudio/best",
+        "outtmpl": plantilla_salida,
+        "noplaylist": True,
+        "socket_timeout": max(TIMEOUT_RED_SEC, 20),
+        "retries": REINTENTOS_RED,
+        "quiet": True,
+        "no_warnings": True,
+    }
+
+    if ruta_ffmpeg:
+        opciones["ffmpeg_location"] = ruta_ffmpeg
+        opciones["postprocessors"] = [
+            {
+                "key": "FFmpegExtractAudio",
+                "preferredcodec": "mp3",
+                "preferredquality": CALIDAD_MP3_KBPS,
+            }
+        ]
+
+    try:
+        with yt_dlp.YoutubeDL(opciones) as cliente:
+            info = cliente.extract_info(url_limpia, download=True) or {}
+
+        if ruta_mp3.is_file():
+            ruta_final = ruta_mp3
+        else:
+            coincidencias = sorted(carpeta.glob(f"{id_temp}.*"))
+            if not coincidencias:
+                raise DownloadError("No se genero ningun archivo de audio en disco.")
+            ruta_final = coincidencias[0]
+
+        titulo = str(info.get("title") or "").strip()
+        descripcion = str(info.get("description") or "").strip()
+        texto_sugerido = _construir_texto_sugerido(titulo, descripcion)
+
+        return {
+            "exito": True,
+            "url_origen": url_limpia,
+            "ruta_audio": str(ruta_final),
+            "nombre_archivo": ruta_final.name,
+            "bytes_audio": ruta_final.read_bytes(),
+            "titulo": titulo,
+            "descripcion": descripcion,
+            "texto_sugerido": texto_sugerido,
+            "motivo_error": None,
+        }
+    except (DownloadError, ExtractorError) as err:
+        return {
+            "exito": False,
+            "url_origen": url_limpia,
+            "ruta_audio": None,
+            "nombre_archivo": None,
+            "bytes_audio": None,
+            "titulo": "",
+            "descripcion": "",
+            "texto_sugerido": "",
+            "motivo_error": f"No se pudo extraer el audio del enlace: {str(err)[:180]}",
+        }
+    except OSError as err:
+        return {
+            "exito": False,
+            "url_origen": url_limpia,
+            "ruta_audio": None,
+            "nombre_archivo": None,
+            "bytes_audio": None,
+            "titulo": "",
+            "descripcion": "",
+            "texto_sugerido": "",
+            "motivo_error": f"Error de red o archivo al descargar el audio: {str(err)[:180]}",
         }

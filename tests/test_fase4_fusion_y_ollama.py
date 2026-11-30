@@ -9,23 +9,31 @@ import urllib.error
 import urllib.request
 import wave
 
+import librosa
 import numpy as np
 import pytest
+import yt_dlp
 
 from src.inferencia.asesor_ollama import (
+    ESQUEMA_RESPUESTA_OLLAMA,
+    _extraer_tres_recomendaciones,
+    construir_prompt_asesor,
     generar_recomendaciones_asesor,
     verificar_estado_ollama,
 )
 from src.inferencia.predictor_multimodal import (
     MotorInferenciaMultimodal,
+    _construir_diagnostico_umbrales,
     clasificar_nivel,
     fusionar_probabilidades_tardia,
     obtener_motor,
+    recomendar_canciones_referencia,
 )
 from src.inferencia.puente_audio_librosa import (
     COLUMNAS_AUDIO_CONTRATO,
     extraer_caracteristicas_audio,
 )
+from src.ingesta.cliente_ytdlp import descargar_publicacion_mp3
 
 
 def _crear_wav_sintetico(destino: Path | None = None, duracion_seg: float = 3.0, sr: int = 22050) -> bytes:
@@ -201,13 +209,23 @@ def test_asesor_ollama_simulado_y_respaldo_determinista(monkeypatch: pytest.Monk
     def urlopen_exito(req, timeout=10):
         if req.full_url.endswith("/api/tags"):
             return RespuestaFalsa({"models": [{"name": "llama3.2:3b"}]})
+        carga_enviada = json.loads(req.data.decode("utf-8"))
+        assert carga_enviada.get("format") == ESQUEMA_RESPUESTA_OLLAMA
+        assert carga_enviada.get("options") == {
+            "temperature": 0.1,
+            "num_ctx": 2048,
+            "num_predict": 280,
+        }
         return RespuestaFalsa(
             {
                 "message": {
-                    "content": (
-                        "1. Agrega entre 2 y 7 hashtags especificos del nicho.\n"
-                        "2. Mantiene el gancho inicial dentro de los primeros 50 caracteres.\n"
-                        "3. Programa la publicacion entre las 10 y 18 horas."
+                    "content": json.dumps(
+                        {
+                            "recomendacion_1": "Agrega 2 o 3 hashtags especificos del tema.",
+                            "recomendacion_2": "Reescribe la primera linea del caption con un gancho mas directo.",
+                            "recomendacion_3": "Reprograma la publicacion para un horario de mayor actividad.",
+                        },
+                        ensure_ascii=False,
                     )
                 }
             }
@@ -217,6 +235,32 @@ def test_asesor_ollama_simulado_y_respaldo_determinista(monkeypatch: pytest.Monk
     estado = verificar_estado_ollama()
     assert estado["disponible"] is True
     assert estado["modelo_instalado"] is True
+
+    _, prompt_usuario = construir_prompt_asesor(reporte_ejemplo)
+    entrada_json = json.loads(prompt_usuario)
+    assert set(entrada_json.keys()) == {"plataforma", "ajuste_1", "ajuste_2", "ajuste_3"}
+    assert "nivel_visual" not in entrada_json
+    assert "top_favor" not in prompt_usuario
+    assert "P25" not in prompt_usuario
+    assert "alerta_silencio_inicial" not in prompt_usuario
+
+    reporte_con_musica = {
+        "plataforma": "tiktok",
+        "top_mejorar": [{"variable": "tempo", "estado": "por_debajo"}],
+        "canciones_recomendadas": [
+            {"artista": "Dua Lipa", "cancion": "Levitating"},
+            {"artista": "The Weeknd", "cancion": "Blinding Lights"},
+            {"artista": "Daft Punk", "cancion": "One More Time"},
+            {"artista": "Calvin Harris", "cancion": "Summer"},
+        ],
+    }
+    _, prompt_musica = construir_prompt_asesor(reporte_con_musica)
+    entrada_musica = json.loads(prompt_musica)
+    assert entrada_musica["canciones_de_referencia"] == [
+        "Dua Lipa - Levitating",
+        "The Weeknd - Blinding Lights",
+        "Daft Punk - One More Time",
+    ]
 
     res_ok = generar_recomendaciones_asesor(reporte_ejemplo)
     assert res_ok["origen"] == "ollama"
@@ -236,3 +280,181 @@ def test_asesor_ollama_simulado_y_respaldo_determinista(monkeypatch: pytest.Monk
     assert res_fallback["ollama_disponible"] is False
     assert len(res_fallback["recomendaciones"]) == 3
     assert res_fallback["aviso"] != ""
+    texto_fallback = " ".join(res_fallback["recomendaciones"])
+    for jerga in ("dB", "P25", "P75", "rango viral", "actual:"):
+        assert jerga not in texto_fallback
+
+
+def test_descargar_publicacion_mp3_validacion_y_simulado(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    invalido = descargar_publicacion_mp3("enlace-no-valido", directorio_destino=tmp_path)
+    assert invalido["exito"] is False
+    assert invalido["bytes_audio"] is None
+    assert invalido["motivo_error"]
+
+    class ClienteFalsoYtdlp:
+        def __init__(self, opciones: dict) -> None:
+            self.outtmpl = str(opciones["outtmpl"])
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args) -> None:
+            return None
+
+        def extract_info(self, url: str, download: bool = True) -> dict:
+            ruta_mp3 = Path(self.outtmpl.replace("%(ext)s", "mp3"))
+            ruta_mp3.write_bytes(b"ID3-mp3-prueba")
+            return {
+                "title": "Tema Demo en Vivo",
+                "description": "Grabacion de prueba #musica #envivo",
+            }
+
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", ClienteFalsoYtdlp)
+    ok = descargar_publicacion_mp3(
+        "https://www.youtube.com/watch?v=demo123",
+        directorio_destino=tmp_path,
+    )
+    assert ok["exito"] is True
+    assert str(ok["nombre_archivo"]).endswith(".mp3")
+    assert Path(str(ok["ruta_audio"])).is_file()
+    assert ok["bytes_audio"] == b"ID3-mp3-prueba"
+    assert "Tema Demo en Vivo" in str(ok["texto_sugerido"])
+
+
+def test_duracion_real_y_offset_audio_largo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ruta_wav = tmp_path / "largo_simulado.wav"
+    _crear_wav_sintetico(destino=ruta_wav, duracion_seg=2.0)
+
+    monkeypatch.setattr(librosa, "get_duration", lambda **kwargs: 180.0)
+    carga_real = librosa.load
+
+    def load_simulado(path, sr=22050, mono=True, offset=0.0, duration=None):
+        return carga_real(path, sr=sr, mono=mono, offset=0.0, duration=1.5)
+
+    monkeypatch.setattr(librosa, "load", load_simulado)
+    res = extraer_caracteristicas_audio(ruta_wav, genero_musical="pop")
+    assert res["caracteristicas"]["duration"] == pytest.approx(180000.0, abs=1.0)
+    assert res["metricas_fisicas"]["duracion_real_sec"] == 180.0
+    assert res["metricas_fisicas"]["offset_analisis_sec"] == 36.0
+
+
+def test_calibracion_pop_masterizado(tmp_path: Path) -> None:
+    sr = 22050
+    t = np.linspace(0.0, 4.0, int(sr * 4.0), endpoint=False)
+    fase = np.mod(t, 0.48)
+    env = 0.55 + 0.45 * np.exp(-fase / 0.12)
+    arm = (
+        0.50 * np.sin(2.0 * np.pi * 440.0 * t)
+        + 0.35 * np.sin(2.0 * np.pi * 880.0 * t)
+        + 0.25 * np.sin(2.0 * np.pi * 520.0 * t + 6.0 * np.sin(2.0 * np.pi * 4.0 * t))
+    )
+    bajo = 0.35 * np.sin(2.0 * np.pi * 110.0 * t)
+    # Normaliza al RMS objetivo de mezcla pop comercial (~0.33)
+    onda = np.tanh(1.8 * (env * arm + bajo))
+    onda = onda * (0.33 / (float(np.sqrt(np.mean(onda**2))) + 1e-9))
+    onda = np.clip(onda, -0.95, 0.95)
+    pcm = np.clip(onda * 32767.0, -32767.0, 32767.0).astype("<i2")
+
+    ruta_wav = tmp_path / "pop_master.wav"
+    with wave.open(str(ruta_wav), "wb") as archivo:
+        archivo.setnchannels(1)
+        archivo.setsampwidth(2)
+        archivo.setframerate(sr)
+        archivo.writeframes(pcm.tobytes())
+
+    c = extraer_caracteristicas_audio(ruta_wav, genero_musical="pop")["caracteristicas"]
+    assert -10.0 <= c["loudness"] <= -4.0
+    assert c["speechiness"] < 0.20
+    assert c["instrumentalness"] < 0.15
+
+
+def test_top_favor_excluye_variables_degeneradas() -> None:
+    umbrales = {
+        "youtube_texto": {
+            "degenerada": {"p25": 0.0, "p50": 0.0, "p75": 0.0},
+            "num_palabras": {"p25": 5.0, "p50": 10.0, "p75": 15.0},
+        }
+    }
+    favor, _ = _construir_diagnostico_umbrales(
+        valores_crudos=[("texto", "youtube_texto", {"degenerada": 0.0, "num_palabras": 10.0})],
+        umbrales_por_dataset=umbrales,
+    )
+    variables_favor = [item["variable"] for item in favor]
+    assert "degenerada" not in variables_favor
+    assert "num_palabras" in variables_favor
+
+
+def test_parser_ollama_filtra_introduccion() -> None:
+    salida_cruda = (
+        "Basado en los datos entregados, aqui tienes las siguientes recomendaciones:\n"
+        "1. Ajusta el volumen integrado hacia -6.5 dB.\n"
+        "2. Recorta el silencio inicial por debajo de 0.3 segundos.\n"
+        "3. Publica cerca de las 18 horas para mayor alcance."
+    )
+    recs = _extraer_tres_recomendaciones(salida_cruda)
+    assert len(recs) == 3
+    assert all("basado en" not in r.lower() and not r.endswith(":") for r in recs)
+
+    salida_json = json.dumps(
+        {
+            "recomendaciones": [
+                "1. Sube el volumen de la pista.",
+                "2. Recorta el silencio inicial.",
+                "3. Cierra con una pregunta para generar comentarios.",
+            ]
+        }
+    )
+    recs_json = _extraer_tres_recomendaciones(salida_json)
+    assert recs_json == [
+        "Sube el volumen de la pista.",
+        "Recorta el silencio inicial.",
+        "Cierra con una pregunta para generar comentarios.",
+    ]
+
+
+def test_clip_corto_neutralizado_y_silencio_inicial_prioritario(tmp_path: Path) -> None:
+    sr = 22050
+    silencio = np.zeros(int(sr * 1.5), dtype=np.float32)
+    t = np.linspace(0.0, 2.5, int(sr * 2.5), endpoint=False)
+    cuerpo = 0.25 * np.sin(2.0 * np.pi * 440.0 * t).astype(np.float32)
+    onda = np.concatenate([silencio, cuerpo])
+    pcm = np.clip(onda * 32767.0, -32767.0, 32767.0).astype("<i2")
+
+    ruta_wav = tmp_path / "clip_corto_silencio.wav"
+    with wave.open(str(ruta_wav), "wb") as archivo:
+        archivo.setnchannels(1)
+        archivo.setsampwidth(2)
+        archivo.setframerate(sr)
+        archivo.writeframes(pcm.tobytes())
+
+    ext = extraer_caracteristicas_audio(ruta_wav, genero_musical="pop")
+    assert ext["metricas_fisicas"]["duracion_real_sec"] == pytest.approx(4.0, abs=0.1)
+    assert ext["caracteristicas"]["duration"] == 205000.0
+    assert ext["caracteristicas"]["duracion_log"] == pytest.approx(float(np.log1p(205.0)), abs=1e-5)
+
+    motor = obtener_motor()
+    reporte = motor.predecir(plataforma="tiktok", audio=ruta_wav, genero_musical="pop")
+    variables_mejorar = [str(item["variable"]) for item in reporte["top_mejorar"]]
+    assert "duration" not in variables_mejorar
+    assert "duracion_log" not in variables_mejorar
+    assert variables_mejorar[0] == "silencio_inicial_sec"
+    assert reporte["top_mejorar"][0]["etiqueta"] == "Silencio al inicio del audio"
+
+    canciones = reporte["canciones_recomendadas"]
+    assert isinstance(canciones, list)
+    assert len(canciones) == 3
+    for pista in canciones:
+        assert pista["cancion"]
+        assert pista["artista"]
+        assert float(pista["bpm"]) > 0.0
+        assert pista["genero"]
+
+
+def test_recomendar_canciones_referencia_directo() -> None:
+    pistas = recomendar_canciones_referencia(genero="pop", tempo_bpm=125.0, top_k=3)
+    assert len(pistas) == 3
+    assert len({str(p["cancion"]).lower() for p in pistas}) == 3
+

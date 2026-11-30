@@ -182,8 +182,8 @@ def test_fusion_tardia_tres_modalidades_y_recomendaciones_editor(monkeypatch) ->
     )
     recs: list[str] = asesoria["recomendaciones"]  # type: ignore[assignment]
     assert len(recs) == 3
-    assert TRADUCCION_ACCIONES_EDITOR["brillo_medio"]["por_debajo"] in recs[0]
-    assert TRADUCCION_ACCIONES_EDITOR["num_rostros_detectados"]["por_debajo"] in recs[1]
+    assert TRADUCCION_ACCIONES_EDITOR["brillo_medio"] in recs[0]
+    assert TRADUCCION_ACCIONES_EDITOR["num_rostros_detectados"] in recs[1]
     assert not any(PATRON_EMOJIS.search(r) for r in recs)
 
 

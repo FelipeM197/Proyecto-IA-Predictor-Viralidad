@@ -2,6 +2,13 @@
 
 from __future__ import annotations
 
+import os
+
+# Evita bloqueos de hilos y fallos de contexto CUDA entre PyTorch/XGBoost y Streamlit en Windows
+os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
+os.environ["OMP_NUM_THREADS"] = "1"
+os.environ["TOKENIZERS_PARALLELISM"] = "false"
+
 import pandas as pd
 import streamlit as st
 
@@ -12,6 +19,7 @@ from src.inferencia.asesor_ollama import (
 )
 from src.inferencia.predictor_multimodal import obtener_motor
 from src.inferencia.puente_audio_librosa import GENEROS_CONTRATO
+from src.ingesta.cliente_ytdlp import descargar_publicacion_mp3
 
 OPCIONES_PLATAFORMA = {
     "YouTube": "youtube",
@@ -37,6 +45,25 @@ ETIQUETAS_GENEROS = {
 @st.cache_resource(show_spinner="Cargando modelos calibrados en memoria...")
 def _cargar_motor_cacheado():
     return obtener_motor()
+
+
+@st.cache_data(ttl=15, show_spinner=False)
+def _verificar_estado_ollama_cacheado() -> dict[str, object]:
+    return verificar_estado_ollama()
+
+
+def _limpiar_pista_descargada() -> None:
+    for clave in (
+        "audio_url_bytes",
+        "audio_url_nombre",
+        "audio_url_ruta",
+        "audio_url_titulo",
+        "audio_url_texto",
+        "audio_url_error",
+        "ultima_url_descargada",
+    ):
+        st.session_state.pop(clave, None)
+    st.session_state["enlace_publicacion_input"] = ""
 
 
 def _construir_tabla_diagnostico(elementos: list[dict[str, object]]) -> pd.DataFrame:
@@ -99,7 +126,7 @@ def main() -> None:
 
         st.divider()
         st.subheader("Estado del Asesor IA")
-        estado_ollama = verificar_estado_ollama()
+        estado_ollama = _verificar_estado_ollama_cacheado()
         if estado_ollama["disponible"] and estado_ollama["modelo_instalado"]:
             st.success(f"Ollama en linea ({estado_ollama['modelo']})")
         elif estado_ollama["disponible"]:
@@ -113,23 +140,103 @@ def main() -> None:
                 "Se activara el respaldo determinista automatico."
             )
 
+    st.session_state.setdefault("texto_publicacion_input", "")
+
     col_audio, col_texto = st.columns(2)
 
+    archivo_audio = None
     with col_audio:
         st.subheader("Rama Acustica (Audio)")
-        archivo_audio = st.file_uploader(
-            "Sube una pista de audio (opcional)",
-            type=settings.FORMATOS_AUDIO_UI,
-            help="Se analizan hasta 30 segundos en mono a 22,050 Hz con librosa.",
+        origen_audio = st.radio(
+            "Origen del audio",
+            options=["Subir archivo local", "Descargar desde enlace (yt-dlp)"],
+            horizontal=True,
         )
-        if archivo_audio is not None:
-            st.audio(archivo_audio)
+
+        if origen_audio == "Subir archivo local":
+            archivo_audio = st.file_uploader(
+                "Sube una pista de audio (opcional)",
+                type=settings.FORMATOS_AUDIO_UI,
+                help="Se analizan hasta 30 segundos en mono a 22,050 Hz con librosa.",
+            )
+            if archivo_audio is not None:
+                st.audio(archivo_audio)
+        else:
+            enlace_publicacion = st.text_input(
+                "Enlace de la publicacion (YouTube, TikTok, Instagram, etc.)",
+                placeholder="https://...",
+                key="enlace_publicacion_input",
+            )
+            url_limpia = enlace_publicacion.strip()
+            es_url_valida = url_limpia.startswith(("http://", "https://"))
+
+            if url_limpia and not es_url_valida:
+                st.warning("Ingresa un enlace valido que comience con http:// o https://.")
+            elif es_url_valida and url_limpia != st.session_state.get("ultima_url_descargada"):
+                with st.spinner("Descargando y convirtiendo pista a MP3 con yt-dlp..."):
+                    res_descarga = descargar_publicacion_mp3(url_limpia)
+                # Registra la URL intentada aunque falle para evitar bucles de descarga en cada rerender
+                st.session_state["ultima_url_descargada"] = url_limpia
+                if res_descarga["exito"]:
+                    st.session_state["audio_url_bytes"] = res_descarga["bytes_audio"]
+                    st.session_state["audio_url_nombre"] = res_descarga["nombre_archivo"]
+                    st.session_state["audio_url_ruta"] = res_descarga["ruta_audio"]
+                    st.session_state["audio_url_titulo"] = res_descarga["titulo"]
+                    st.session_state["audio_url_texto"] = res_descarga["texto_sugerido"]
+                    st.session_state.pop("audio_url_error", None)
+
+                    texto_sugerido = str(res_descarga.get("texto_sugerido") or "").strip()
+                    if texto_sugerido and not st.session_state.get("texto_publicacion_input", "").strip():
+                        st.session_state["texto_publicacion_input"] = texto_sugerido
+                else:
+                    for clave in (
+                        "audio_url_bytes",
+                        "audio_url_nombre",
+                        "audio_url_ruta",
+                        "audio_url_titulo",
+                        "audio_url_texto",
+                    ):
+                        st.session_state.pop(clave, None)
+                    st.session_state["audio_url_error"] = str(res_descarga["motivo_error"])
+
+            if st.session_state.get("audio_url_error"):
+                st.error(str(st.session_state["audio_url_error"]))
+
+            if st.session_state.get("audio_url_bytes"):
+                nombre_mp3 = str(st.session_state["audio_url_nombre"])
+                ruta_mp3 = str(st.session_state["audio_url_ruta"])
+                titulo_mp3 = str(st.session_state.get("audio_url_titulo") or nombre_mp3)
+                st.success(f"Pista lista: {titulo_mp3}")
+                st.caption(f"Guardada en: {ruta_mp3}")
+                st.audio(st.session_state["audio_url_bytes"], format="audio/mpeg")
+
+                col_dl, col_limpiar = st.columns(2)
+                col_dl.download_button(
+                    "Guardar archivo MP3",
+                    data=st.session_state["audio_url_bytes"],
+                    file_name=nombre_mp3,
+                    mime="audio/mpeg",
+                    width="stretch",
+                )
+                col_limpiar.button(
+                    "Limpiar pista",
+                    on_click=_limpiar_pista_descargada,
+                    width="stretch",
+                )
+
+                if st.session_state.get("audio_url_texto"):
+                    if st.button("Usar titulo y descripcion del enlace", width="stretch"):
+                        st.session_state["texto_publicacion_input"] = str(
+                            st.session_state["audio_url_texto"]
+                        )
+                        st.rerun()
 
     with col_texto:
         st.subheader("Rama Linguistica (Texto)")
         texto_publicacion = st.text_area(
             "Titulo, descripcion y hashtags (opcional)",
             height=150,
+            key="texto_publicacion_input",
             placeholder="Escribe el titulo o caption exacto tal como se publicara...",
         )
         hora_publicacion = st.slider(
@@ -148,20 +255,27 @@ def main() -> None:
         if archivo_imagen is not None:
             st.image(archivo_imagen, width=320)
 
-    analizar = st.button("Analizar Publicacion", type="primary", use_container_width=True)
+    analizar = st.button("Analizar Publicacion", type="primary", width="stretch")
 
     if not analizar:
         return
 
+    bytes_audio = None
+    nombre_audio = None
+    if origen_audio == "Subir archivo local" and archivo_audio is not None:
+        bytes_audio = archivo_audio.getvalue()
+        nombre_audio = archivo_audio.name
+    elif origen_audio == "Descargar desde enlace (yt-dlp)" and st.session_state.get("audio_url_bytes"):
+        bytes_audio = st.session_state["audio_url_bytes"]
+        nombre_audio = str(st.session_state.get("audio_url_nombre") or "pista.mp3")
+
     texto_limpio = texto_publicacion.strip()
-    if archivo_audio is None and not texto_limpio and archivo_imagen is None:
+    if bytes_audio is None and not texto_limpio and archivo_imagen is None:
         st.warning("Proporciona al menos un archivo de audio, una portada o un texto para ejecutar el analisis.")
         return
 
     with st.spinner("Ejecutando extraccion de caracteristicas e inferencia calibrada..."):
         motor = _cargar_motor_cacheado()
-        bytes_audio = archivo_audio.getvalue() if archivo_audio is not None else None
-        nombre_audio = archivo_audio.name if archivo_audio is not None else None
         bytes_imagen = archivo_imagen.getvalue() if archivo_imagen is not None else None
         reporte = motor.predecir(
             plataforma=plataforma,
@@ -175,69 +289,81 @@ def main() -> None:
         asesoria = generar_recomendaciones_asesor(reporte)
 
     st.divider()
-    st.subheader("Resultado Global (Fusion Tardia)")
+    st.subheader("Resultado de tu Publicacion")
 
     score_global = float(reporte["score_global"])
     nivel_visual = str(reporte["nivel_visual"])
+    desglose: dict[str, dict[str, float]] = reporte["desglose_modalidades"]  # type: ignore[assignment]
 
-    col_m1, col_m2, col_m3 = st.columns(3)
-    col_m1.metric("Score Global (0-100)", f"{score_global:.1f}")
-    col_m2.metric("Nivel de Potencial", nivel_visual)
-    col_m3.metric("Probabilidad Calibrada", f"{float(reporte['probabilidad_global']):.3f}")
+    cols_resumen = st.columns(2 + len(desglose))
+    cols_resumen[0].metric("Score Global (0-100)", f"{score_global:.1f}")
+    cols_resumen[1].metric("Nivel de Potencial", nivel_visual)
+    for idx, (modalidad, info) in enumerate(desglose.items(), start=2):
+        cols_resumen[idx].metric(
+            label=modalidad.capitalize(),
+            value=f"{info['score']:.1f} / 100",
+        )
 
     st.progress(min(max(int(round(score_global)), 0), 100))
 
-    st.subheader("Desglose por Modalidad en Fusion Tardia")
-    desglose: dict[str, dict[str, float]] = reporte["desglose_modalidades"]  # type: ignore[assignment]
-    cols_mod = st.columns(max(len(desglose), 1))
-    for idx, (modalidad, info) in enumerate(desglose.items()):
-        cols_mod[idx].metric(
-            label=f"Rama {modalidad.capitalize()} (alfa={info['alfa']:.4f})",
-            value=f"{info['score']:.1f} / 100",
-            delta=f"P={info['probabilidad']:.3f} | Peso={info['peso_relativo'] * 100:.1f}%",
-        )
-    st.dataframe(_construir_tabla_modalidades(desglose), use_container_width=True, hide_index=True)
-
-    metricas_audio: dict[str, float] = reporte.get("metricas_fisicas_audio", {})  # type: ignore[assignment]
-    if metricas_audio:
-        st.caption(
-            f"Metricas fisicas detectadas en audio: duracion analizada {metricas_audio.get('duracion_sec')} s, "
-            f"tempo {metricas_audio.get('tempo_bpm')} BPM, silencio inicial {metricas_audio.get('silencio_inicial_sec')} s."
-        )
-
-    metricas_visuales: dict[str, float] = reporte.get("metricas_visuales_imagen", {})  # type: ignore[assignment]
-    if metricas_visuales:
-        st.caption(
-            f"Metricas visuales detectadas en portada: brillo medio {metricas_visuales.get('brillo_medio')}, "
-            f"saturacion media {metricas_visuales.get('saturacion_media')}, "
-            f"nitidez {metricas_visuales.get('nitidez_laplaciano')}, "
-            f"rostros detectados {metricas_visuales.get('num_rostros_detectados')}."
-        )
-
-    st.subheader("Diagnostico Tecnico contra Umbrales Virales (P25 - P75)")
-    col_fav, col_mej = st.columns(2)
-    top_favor: list[dict[str, object]] = reporte.get("top_favor", [])  # type: ignore[assignment]
-    top_mejorar: list[dict[str, object]] = reporte.get("top_mejorar", [])  # type: ignore[assignment]
-
-    with col_fav:
-        st.markdown("**Top-3 factores a favor**")
-        if top_favor:
-            st.dataframe(_construir_tabla_diagnostico(top_favor), use_container_width=True, hide_index=True)
-        else:
-            st.info("No se detectaron variables dentro de la banda optima viral.")
-
-    with col_mej:
-        st.markdown("**Top-3 factores a mejorar**")
-        if top_mejorar:
-            st.dataframe(_construir_tabla_diagnostico(top_mejorar), use_container_width=True, hide_index=True)
-        else:
-            st.success("Todas las variables evaluadas se encuentran dentro del rango optimo.")
-
-    st.subheader(f"Recomendaciones del Asesor IA (Ollama {asesoria['modelo']})")
+    st.subheader("Que cambiar antes de publicar")
     if asesoria.get("aviso"):
-        st.info(str(asesoria["aviso"]))
+        st.caption(f"Modo respaldo local activo ({asesoria['modelo']}).")
     for idx, rec in enumerate(asesoria.get("recomendaciones", []), start=1):  # type: ignore[arg-type]
         st.markdown(f"{idx}. {rec}")
+
+    canciones_recomendadas: list[dict[str, object]] = list(
+        reporte.get("canciones_recomendadas", [])  # type: ignore[arg-type]
+    )
+    if canciones_recomendadas:
+        st.subheader("Canciones virales de referencia")
+        cols_canciones = st.columns(len(canciones_recomendadas))
+        for idx, pista in enumerate(canciones_recomendadas):
+            with cols_canciones[idx]:
+                st.markdown(f"**{pista['artista']} - {pista['cancion']}**")
+                st.caption(f"{pista['bpm']} BPM | {ETIQUETAS_GENEROS.get(str(pista['genero']), str(pista['genero']))}")
+
+    with st.expander("Ver detalle tecnico y metricas estadisticas", expanded=False):
+        st.metric("Probabilidad Calibrada", f"{float(reporte['probabilidad_global']):.3f}")
+        st.markdown("**Desglose de Fusion Tardia (pesos alfa y ROC-AUC)**")
+        st.dataframe(_construir_tabla_modalidades(desglose), width="stretch", hide_index=True)
+
+        metricas_audio: dict[str, float] = reporte.get("metricas_fisicas_audio", {})  # type: ignore[assignment]
+        if metricas_audio:
+            st.caption(
+                f"Metricas fisicas detectadas en audio: duracion real {metricas_audio.get('duracion_real_sec')} s, "
+                f"duracion analizada {metricas_audio.get('duracion_analizada_sec')} s "
+                f"(offset {metricas_audio.get('offset_analisis_sec')} s), "
+                f"tempo {metricas_audio.get('tempo_bpm')} BPM, silencio inicial {metricas_audio.get('silencio_inicial_sec')} s."
+            )
+
+        metricas_visuales: dict[str, float] = reporte.get("metricas_visuales_imagen", {})  # type: ignore[assignment]
+        if metricas_visuales:
+            st.caption(
+                f"Metricas visuales detectadas en portada: brillo medio {metricas_visuales.get('brillo_medio')}, "
+                f"saturacion media {metricas_visuales.get('saturacion_media')}, "
+                f"nitidez {metricas_visuales.get('nitidez_laplaciano')}, "
+                f"rostros detectados {metricas_visuales.get('num_rostros_detectados')}."
+            )
+
+        st.markdown("**Diagnostico contra Umbrales Virales (P25 - P75)**")
+        col_fav, col_mej = st.columns(2)
+        top_favor: list[dict[str, object]] = reporte.get("top_favor", [])  # type: ignore[assignment]
+        top_mejorar: list[dict[str, object]] = reporte.get("top_mejorar", [])  # type: ignore[assignment]
+
+        with col_fav:
+            st.markdown("**Top-3 factores a favor**")
+            if top_favor:
+                st.dataframe(_construir_tabla_diagnostico(top_favor), width="stretch", hide_index=True)
+            else:
+                st.info("No se detectaron variables dentro de la banda optima viral.")
+
+        with col_mej:
+            st.markdown("**Top-3 factores a mejorar**")
+            if top_mejorar:
+                st.dataframe(_construir_tabla_diagnostico(top_mejorar), width="stretch", hide_index=True)
+            else:
+                st.success("Todas las variables evaluadas se encuentran dentro del rango optimo.")
 
 
 if __name__ == "__main__":
