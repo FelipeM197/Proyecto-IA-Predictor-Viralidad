@@ -28,6 +28,8 @@ datos/procesados/*
 modelos_guardados/*.joblib
 modelos_guardados/*.pkl
 !modelos_guardados/.gitkeep
+*.joblib
+*.parquet
 *.pkl
 *.pt
 *.bin
@@ -46,3 +48,4 @@ plan_maestro_detallado.md
 plan_*.md
 plan.zip
 *.zip
+contexto modelos/

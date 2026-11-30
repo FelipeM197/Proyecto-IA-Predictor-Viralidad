@@ -1,0 +1,1495 @@
+{
+  "datasets": {
+    "audio_canciones": {
+      "rama": "Audio",
+      "arquitectura_pytorch": "RedAudioResNetGLU",
+      "n_features": 12,
+      "n_train": 37333,
+      "n_val": 8000,
+      "n_test": 8001,
+      "tasa_viral_train": 0.3148,
+      "tasa_viral_test": 0.3182,
+      "hiperparametros_ensamble": {
+        "alfa_pytorch": 0.25,
+        "umbral_pytorch_val": 0.42,
+        "umbral_xgb_val": 0.41,
+        "umbral_ensamble_val": 0.43,
+        "epocas_entrenadas": 15,
+        "mejor_roc_auc_val": 0.654842
+      },
+      "val": {
+        "pytorch": {
+          "accuracy": 0.547375,
+          "f1_score": 0.515066291683407,
+          "roc_auc": 0.6548415730998017,
+          "precision": 0.38723318566250503,
+          "recall": 0.7688924430227909,
+          "matriz_confusion": [
+            [
+              2456,
+              3043
+            ],
+            [
+              578,
+              1923
+            ]
+          ]
+        },
+        "xgboost": {
+          "accuracy": 0.54875,
+          "f1_score": 0.5274869109947644,
+          "roc_auc": 0.6699445699079888,
+          "precision": 0.3920996302782643,
+          "recall": 0.8056777289084366,
+          "matriz_confusion": [
+            [
+              2375,
+              3124
+            ],
+            [
+              486,
+              2015
+            ]
+          ]
+        },
+        "ensamble": {
+          "accuracy": 0.566125,
+          "f1_score": 0.526918359002317,
+          "roc_auc": 0.6714233746399604,
+          "precision": 0.39971050454921425,
+          "recall": 0.772890843662535,
+          "matriz_confusion": [
+            [
+              2596,
+              2903
+            ],
+            [
+              568,
+              1933
+            ]
+          ]
+        }
+      },
+      "test": {
+        "pytorch": {
+          "accuracy": 0.5550556180477441,
+          "f1_score": 0.5297225891677675,
+          "roc_auc": 0.672848298907796,
+          "precision": 0.3990843949044586,
+          "recall": 0.7875098193244304,
+          "matriz_confusion": [
+            [
+              2436,
+              3019
+            ],
+            [
+              541,
+              2005
+            ]
+          ]
+        },
+        "xgboost": {
+          "accuracy": 0.5608048993875766,
+          "f1_score": 0.5426861009890682,
+          "roc_auc": 0.6837346985944417,
+          "precision": 0.405799922148696,
+          "recall": 0.8189316575019638,
+          "matriz_confusion": [
+            [
+              2402,
+              3053
+            ],
+            [
+              461,
+              2085
+            ]
+          ]
+        },
+        "ensamble": {
+          "accuracy": 0.578177727784027,
+          "f1_score": 0.5434870823752198,
+          "roc_auc": 0.6871305827944555,
+          "precision": 0.4144831854755519,
+          "recall": 0.7890809112333071,
+          "matriz_confusion": [
+            [
+              2617,
+              2838
+            ],
+            [
+              537,
+              2009
+            ]
+          ]
+        }
+      },
+      "benchmark_3_clases": null,
+      "mejora_vs_3_clases": null,
+      "top_5_factores": [
+        {
+          "feature": "valence",
+          "importancia": 0.234708
+        },
+        {
+          "feature": "energy",
+          "importancia": 0.208666
+        },
+        {
+          "feature": "acousticness",
+          "importancia": 0.165317
+        },
+        {
+          "feature": "loudness",
+          "importancia": 0.163218
+        },
+        {
+          "feature": "danceability",
+          "importancia": 0.159487
+        }
+      ],
+      "ejemplos_test": [
+        {
+          "indice_test": 0,
+          "clase_real": 0,
+          "etiqueta_real": "No viral",
+          "clase_predicha": 1,
+          "etiqueta_predicha": "Viral",
+          "probabilidad_viral": 0.562966,
+          "probabilidad_pytorch": 0.487795,
+          "probabilidad_xgboost": 0.588023,
+          "score_engagement": 56.3,
+          "nivel_visual": "Medio",
+          "top_3_factores": [
+            {
+              "factor": "valence",
+              "contribucion": 0.3953,
+              "valor_escalado": -1.0687
+            },
+            {
+              "factor": "loudness",
+              "contribucion": -0.2446,
+              "valor_escalado": -1.1799
+            },
+            {
+              "factor": "energy",
+              "contribucion": 0.1972,
+              "valor_escalado": -0.5442
+            }
+          ]
+        },
+        {
+          "indice_test": 5232,
+          "clase_real": 0,
+          "etiqueta_real": "No viral",
+          "clase_predicha": 1,
+          "etiqueta_predicha": "Viral",
+          "probabilidad_viral": 0.549988,
+          "probabilidad_pytorch": 0.546153,
+          "probabilidad_xgboost": 0.551266,
+          "score_engagement": 55.0,
+          "nivel_visual": "Medio",
+          "top_3_factores": [
+            {
+              "factor": "acousticness",
+              "contribucion": 0.1763,
+              "valor_escalado": 0.1141
+            },
+            {
+              "factor": "danceability",
+              "contribucion": 0.1553,
+              "valor_escalado": 1.2614
+            },
+            {
+              "factor": "liveness",
+              "contribucion": -0.1316,
+              "valor_escalado": 2.0012
+            }
+          ]
+        },
+        {
+          "indice_test": 1,
+          "clase_real": 1,
+          "etiqueta_real": "Viral",
+          "clase_predicha": 1,
+          "etiqueta_predicha": "Viral",
+          "probabilidad_viral": 0.615118,
+          "probabilidad_pytorch": 0.555754,
+          "probabilidad_xgboost": 0.634907,
+          "score_engagement": 61.51,
+          "nivel_visual": "Medio",
+          "top_3_factores": [
+            {
+              "factor": "valence",
+              "contribucion": -0.2407,
+              "valor_escalado": 0.9001
+            },
+            {
+              "factor": "loudness",
+              "contribucion": 0.1885,
+              "valor_escalado": 0.5174
+            },
+            {
+              "factor": "danceability",
+              "contribucion": 0.1637,
+              "valor_escalado": 1.0316
+            }
+          ]
+        }
+      ],
+      "rutas_artefactos": {
+        "modelo_pytorch": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\binario\\red_pytorch_audio_canciones.pt",
+        "modelo_xgboost": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\binario\\xgb_binario_audio_canciones.joblib"
+      }
+    },
+    "tiktok_pistas": {
+      "rama": "Audio",
+      "arquitectura_pytorch": "RedAudioResNetGLU",
+      "n_features": 22,
+      "n_train": 2492,
+      "n_val": 534,
+      "n_test": 534,
+      "tasa_viral_train": 0.3146,
+      "tasa_viral_test": 0.3127,
+      "hiperparametros_ensamble": {
+        "alfa_pytorch": 0.15,
+        "umbral_pytorch_val": 0.44,
+        "umbral_xgb_val": 0.46,
+        "umbral_ensamble_val": 0.5,
+        "epocas_entrenadas": 20,
+        "mejor_roc_auc_val": 0.724129
+      },
+      "val": {
+        "pytorch": {
+          "accuracy": 0.649812734082397,
+          "f1_score": 0.5853658536585366,
+          "roc_auc": 0.7241285446655886,
+          "precision": 0.4748201438848921,
+          "recall": 0.7630057803468208,
+          "matriz_confusion": [
+            [
+              215,
+              146
+            ],
+            [
+              41,
+              132
+            ]
+          ]
+        },
+        "xgboost": {
+          "accuracy": 0.6891385767790262,
+          "f1_score": 0.5891089108910891,
+          "roc_auc": 0.7472179078667157,
+          "precision": 0.5151515151515151,
+          "recall": 0.6878612716763006,
+          "matriz_confusion": [
+            [
+              249,
+              112
+            ],
+            [
+              54,
+              119
+            ]
+          ]
+        },
+        "ensamble": {
+          "accuracy": 0.704119850187266,
+          "f1_score": 0.5863874345549738,
+          "roc_auc": 0.7478423774678559,
+          "precision": 0.5358851674641149,
+          "recall": 0.6473988439306358,
+          "matriz_confusion": [
+            [
+              264,
+              97
+            ],
+            [
+              61,
+              112
+            ]
+          ]
+        }
+      },
+      "test": {
+        "pytorch": {
+          "accuracy": 0.6666666666666666,
+          "f1_score": 0.600896860986547,
+          "roc_auc": 0.7614743265512572,
+          "precision": 0.48028673835125446,
+          "recall": 0.8023952095808383,
+          "matriz_confusion": [
+            [
+              222,
+              145
+            ],
+            [
+              33,
+              134
+            ]
+          ]
+        },
+        "xgboost": {
+          "accuracy": 0.7097378277153558,
+          "f1_score": 0.6210268948655256,
+          "roc_auc": 0.7868214524629216,
+          "precision": 0.5247933884297521,
+          "recall": 0.7604790419161677,
+          "matriz_confusion": [
+            [
+              252,
+              115
+            ],
+            [
+              40,
+              127
+            ]
+          ]
+        },
+        "ensamble": {
+          "accuracy": 0.7209737827715356,
+          "f1_score": 0.6109660574412533,
+          "roc_auc": 0.7897175675896164,
+          "precision": 0.5416666666666666,
+          "recall": 0.7005988023952096,
+          "matriz_confusion": [
+            [
+              268,
+              99
+            ],
+            [
+              50,
+              117
+            ]
+          ]
+        }
+      },
+      "benchmark_3_clases": {
+        "ganador_previo": "xgboost",
+        "accuracy": 0.5262172284644194,
+        "f1_macro": 0.5229017447199266,
+        "roc_auc_ovr": 0.7232904335494578
+      },
+      "mejora_vs_3_clases": {
+        "delta_accuracy": 0.1948,
+        "delta_f1": 0.0881,
+        "delta_roc_auc": 0.0664
+      },
+      "top_5_factores": [
+        {
+          "feature": "antiguedad_meses",
+          "importancia": 0.448086
+        },
+        {
+          "feature": "loudness",
+          "importancia": 0.294252
+        },
+        {
+          "feature": "duration",
+          "importancia": 0.210258
+        },
+        {
+          "feature": "danceability",
+          "importancia": 0.141714
+        },
+        {
+          "feature": "energy",
+          "importancia": 0.134829
+        }
+      ],
+      "ejemplos_test": [
+        {
+          "indice_test": 0,
+          "clase_real": 0,
+          "etiqueta_real": "No viral",
+          "clase_predicha": 0,
+          "etiqueta_predicha": "No viral",
+          "probabilidad_viral": 0.357107,
+          "probabilidad_pytorch": 0.72458,
+          "probabilidad_xgboost": 0.292259,
+          "score_engagement": 35.71,
+          "nivel_visual": "Bajo",
+          "top_3_factores": [
+            {
+              "factor": "genre_TIKTOK OPM",
+              "contribucion": -1.3153,
+              "valor_escalado": 1.0
+            },
+            {
+              "factor": "antiguedad_meses",
+              "contribucion": 0.279,
+              "valor_escalado": 0.954
+            },
+            {
+              "factor": "tempo",
+              "contribucion": 0.195,
+              "valor_escalado": 2.5782
+            }
+          ]
+        },
+        {
+          "indice_test": 35,
+          "clase_real": 1,
+          "etiqueta_real": "Viral",
+          "clase_predicha": 1,
+          "etiqueta_predicha": "Viral",
+          "probabilidad_viral": 0.550565,
+          "probabilidad_pytorch": 0.564742,
+          "probabilidad_xgboost": 0.548063,
+          "score_engagement": 55.06,
+          "nivel_visual": "Medio",
+          "top_3_factores": [
+            {
+              "factor": "antiguedad_meses",
+              "contribucion": 0.8416,
+              "valor_escalado": 4.0708
+            },
+            {
+              "factor": "loudness",
+              "contribucion": -0.7616,
+              "valor_escalado": -1.3907
+            },
+            {
+              "factor": "danceability",
+              "contribucion": 0.2254,
+              "valor_escalado": -0.7019
+            }
+          ]
+        },
+        {
+          "indice_test": 1,
+          "clase_real": 1,
+          "etiqueta_real": "Viral",
+          "clase_predicha": 0,
+          "etiqueta_predicha": "No viral",
+          "probabilidad_viral": 0.480563,
+          "probabilidad_pytorch": 0.454588,
+          "probabilidad_xgboost": 0.485147,
+          "score_engagement": 48.06,
+          "nivel_visual": "Medio",
+          "top_3_factores": [
+            {
+              "factor": "antiguedad_meses",
+              "contribucion": -0.4043,
+              "valor_escalado": -0.4696
+            },
+            {
+              "factor": "duration",
+              "contribucion": 0.3895,
+              "valor_escalado": 0.2814
+            },
+            {
+              "factor": "tempo",
+              "contribucion": -0.1671,
+              "valor_escalado": 0.3209
+            }
+          ]
+        }
+      ],
+      "rutas_artefactos": {
+        "modelo_pytorch": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\binario\\red_pytorch_tiktok_pistas.pt",
+        "modelo_xgboost": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\binario\\xgb_binario_tiktok_pistas.joblib"
+      }
+    },
+    "youtube_texto": {
+      "rama": "Texto",
+      "arquitectura_pytorch": "RedTextoDobleRamaGated",
+      "n_features": 67,
+      "n_train": 43361,
+      "n_val": 9292,
+      "n_test": 9292,
+      "tasa_viral_train": 0.3337,
+      "tasa_viral_test": 0.3305,
+      "hiperparametros_ensamble": {
+        "alfa_pytorch": 0.5,
+        "umbral_pytorch_val": 0.56,
+        "umbral_xgb_val": 0.56,
+        "umbral_ensamble_val": 0.54,
+        "epocas_entrenadas": 35,
+        "mejor_roc_auc_val": 0.91958
+      },
+      "val": {
+        "pytorch": {
+          "accuracy": 0.8487946620749032,
+          "f1_score": 0.7831455471523383,
+          "roc_auc": 0.9195798754539054,
+          "precision": 0.7525956689409671,
+          "recall": 0.8162805662805663,
+          "matriz_confusion": [
+            [
+              5350,
+              834
+            ],
+            [
+              571,
+              2537
+            ]
+          ]
+        },
+        "xgboost": {
+          "accuracy": 0.8452432199741713,
+          "f1_score": 0.7782917052112241,
+          "roc_auc": 0.9193484743290694,
+          "precision": 0.7471876850207223,
+          "recall": 0.8120978120978121,
+          "matriz_confusion": [
+            [
+              5330,
+              854
+            ],
+            [
+              584,
+              2524
+            ]
+          ]
+        },
+        "ensamble": {
+          "accuracy": 0.8514851485148515,
+          "f1_score": 0.7893772893772893,
+          "roc_auc": 0.9251180236788259,
+          "precision": 0.7508710801393729,
+          "recall": 0.832046332046332,
+          "matriz_confusion": [
+            [
+              5326,
+              858
+            ],
+            [
+              522,
+              2586
+            ]
+          ]
+        }
+      },
+      "test": {
+        "pytorch": {
+          "accuracy": 0.8462117950925527,
+          "f1_score": 0.7795773561622705,
+          "roc_auc": 0.9228509113285318,
+          "precision": 0.7406213364595545,
+          "recall": 0.8228590035818951,
+          "matriz_confusion": [
+            [
+              5336,
+              885
+            ],
+            [
+              544,
+              2527
+            ]
+          ]
+        },
+        "xgboost": {
+          "accuracy": 0.8447051226861817,
+          "f1_score": 0.7765908035299582,
+          "roc_auc": 0.9221471312987999,
+          "precision": 0.7402597402597403,
+          "recall": 0.8166720937805275,
+          "matriz_confusion": [
+            [
+              5341,
+              880
+            ],
+            [
+              563,
+              2508
+            ]
+          ]
+        },
+        "ensamble": {
+          "accuracy": 0.8483641842445114,
+          "f1_score": 0.7846553568699374,
+          "roc_auc": 0.9278612514591312,
+          "precision": 0.7393433179723502,
+          "recall": 0.8358840768479323,
+          "matriz_confusion": [
+            [
+              5316,
+              905
+            ],
+            [
+              504,
+              2567
+            ]
+          ]
+        }
+      },
+      "benchmark_3_clases": {
+        "ganador_previo": "xgboost",
+        "accuracy": 0.725678002582867,
+        "f1_macro": 0.7235044765456348,
+        "roc_auc_ovr": 0.8882338143625033
+      },
+      "mejora_vs_3_clases": {
+        "delta_accuracy": 0.1227,
+        "delta_f1": 0.0612,
+        "delta_roc_auc": 0.0396
+      },
+      "top_5_factores": [
+        {
+          "feature": "tfidf_svd_03",
+          "importancia": 0.656008
+        },
+        {
+          "feature": "tfidf_svd_04",
+          "importancia": 0.438724
+        },
+        {
+          "feature": "hora_publicacion",
+          "importancia": 0.210602
+        },
+        {
+          "feature": "densidad_lexica",
+          "importancia": 0.164692
+        },
+        {
+          "feature": "tfidf_svd_43",
+          "importancia": 0.157413
+        }
+      ],
+      "ejemplos_test": [
+        {
+          "indice_test": 0,
+          "clase_real": 0,
+          "etiqueta_real": "No viral",
+          "clase_predicha": 0,
+          "etiqueta_predicha": "No viral",
+          "probabilidad_viral": 0.199513,
+          "probabilidad_pytorch": 0.117547,
+          "probabilidad_xgboost": 0.281478,
+          "score_engagement": 19.95,
+          "nivel_visual": "Bajo",
+          "top_3_factores": [
+            {
+              "factor": "tfidf_svd_43",
+              "contribucion": -0.5587,
+              "valor_escalado": 1.3281
+            },
+            {
+              "factor": "tfidf_svd_03",
+              "contribucion": 0.3335,
+              "valor_escalado": -0.4033
+            },
+            {
+              "factor": "tfidf_svd_19",
+              "contribucion": -0.2816,
+              "valor_escalado": 0.8125
+            }
+          ]
+        },
+        {
+          "indice_test": 5837,
+          "clase_real": 0,
+          "etiqueta_real": "No viral",
+          "clase_predicha": 1,
+          "etiqueta_predicha": "Viral",
+          "probabilidad_viral": 0.550105,
+          "probabilidad_pytorch": 0.531364,
+          "probabilidad_xgboost": 0.568846,
+          "score_engagement": 55.01,
+          "nivel_visual": "Medio",
+          "top_3_factores": [
+            {
+              "factor": "tfidf_svd_03",
+              "contribucion": 0.8269,
+              "valor_escalado": -1.3513
+            },
+            {
+              "factor": "tfidf_svd_04",
+              "contribucion": 0.5515,
+              "valor_escalado": -0.7448
+            },
+            {
+              "factor": "tfidf_svd_43",
+              "contribucion": -0.4328,
+              "valor_escalado": 1.0198
+            }
+          ]
+        },
+        {
+          "indice_test": 4,
+          "clase_real": 1,
+          "etiqueta_real": "Viral",
+          "clase_predicha": 1,
+          "etiqueta_predicha": "Viral",
+          "probabilidad_viral": 0.961037,
+          "probabilidad_pytorch": 0.979948,
+          "probabilidad_xgboost": 0.942125,
+          "score_engagement": 96.1,
+          "nivel_visual": "Alto",
+          "top_3_factores": [
+            {
+              "factor": "tfidf_svd_03",
+              "contribucion": 0.8023,
+              "valor_escalado": -1.0411
+            },
+            {
+              "factor": "tfidf_svd_04",
+              "contribucion": 0.4519,
+              "valor_escalado": -0.6289
+            },
+            {
+              "factor": "hora_publicacion",
+              "contribucion": 0.4405,
+              "valor_escalado": -1.7181
+            }
+          ]
+        }
+      ],
+      "rutas_artefactos": {
+        "modelo_pytorch": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\binario\\red_pytorch_youtube_texto.pt",
+        "modelo_xgboost": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\binario\\xgb_binario_youtube_texto.joblib"
+      }
+    },
+    "instagram_texto": {
+      "rama": "Texto",
+      "arquitectura_pytorch": "RedTextoDobleRamaGated",
+      "n_features": 80,
+      "n_train": 24561,
+      "n_val": 5263,
+      "n_test": 5264,
+      "tasa_viral_train": 0.3336,
+      "tasa_viral_test": 0.3353,
+      "hiperparametros_ensamble": {
+        "alfa_pytorch": 0.1,
+        "umbral_pytorch_val": 0.5,
+        "umbral_xgb_val": 0.39,
+        "umbral_ensamble_val": 0.43,
+        "epocas_entrenadas": 19,
+        "mejor_roc_auc_val": 0.72884
+      },
+      "val": {
+        "pytorch": {
+          "accuracy": 0.6467794033821015,
+          "f1_score": 0.5825286323826634,
+          "roc_auc": 0.7288397843601249,
+          "precision": 0.48001480384900075,
+          "recall": 0.7407195888063963,
+          "matriz_confusion": [
+            [
+              2107,
+              1405
+            ],
+            [
+              454,
+              1297
+            ]
+          ]
+        },
+        "xgboost": {
+          "accuracy": 0.6211286338590157,
+          "f1_score": 0.6015187849720224,
+          "roc_auc": 0.759761831507931,
+          "precision": 0.4626498616661543,
+          "recall": 0.8595088520845231,
+          "matriz_confusion": [
+            [
+              1764,
+              1748
+            ],
+            [
+              246,
+              1505
+            ]
+          ]
+        },
+        "ensamble": {
+          "accuracy": 0.6422192665779973,
+          "f1_score": 0.6009747827929646,
+          "roc_auc": 0.7600979557402279,
+          "precision": 0.4777628032345013,
+          "recall": 0.8098229583095374,
+          "matriz_confusion": [
+            [
+              1962,
+              1550
+            ],
+            [
+              333,
+              1418
+            ]
+          ]
+        }
+      },
+      "test": {
+        "pytorch": {
+          "accuracy": 0.6496960486322189,
+          "f1_score": 0.5913120567375887,
+          "roc_auc": 0.7385486100035056,
+          "precision": 0.4856206771022934,
+          "recall": 0.7558073654390934,
+          "matriz_confusion": [
+            [
+              2086,
+              1413
+            ],
+            [
+              431,
+              1334
+            ]
+          ]
+        },
+        "xgboost": {
+          "accuracy": 0.6276595744680851,
+          "f1_score": 0.6062675773402973,
+          "roc_auc": 0.7656684588959856,
+          "precision": 0.4696545284780579,
+          "recall": 0.854957507082153,
+          "matriz_confusion": [
+            [
+              1795,
+              1704
+            ],
+            [
+              256,
+              1509
+            ]
+          ]
+        },
+        "ensamble": {
+          "accuracy": 0.6468465045592705,
+          "f1_score": 0.6093717167472158,
+          "roc_auc": 0.7665052823672,
+          "precision": 0.48430193720774883,
+          "recall": 0.8215297450424929,
+          "matriz_confusion": [
+            [
+              1955,
+              1544
+            ],
+            [
+              315,
+              1450
+            ]
+          ]
+        }
+      },
+      "benchmark_3_clases": {
+        "ganador_previo": "xgboost",
+        "accuracy": 0.5448328267477204,
+        "f1_macro": 0.5406082120964619,
+        "roc_auc_ovr": 0.7280514338530034
+      },
+      "mejora_vs_3_clases": {
+        "delta_accuracy": 0.102,
+        "delta_f1": 0.0688,
+        "delta_roc_auc": 0.0385
+      },
+      "top_5_factores": [
+        {
+          "feature": "follower_count_log",
+          "importancia": 0.673093
+        },
+        {
+          "feature": "antiguedad_meses",
+          "importancia": 0.239136
+        },
+        {
+          "feature": "num_hashtags",
+          "importancia": 0.121184
+        },
+        {
+          "feature": "longitud_media_palabra",
+          "importancia": 0.106361
+        },
+        {
+          "feature": "num_emojis",
+          "importancia": 0.096883
+        }
+      ],
+      "ejemplos_test": [
+        {
+          "indice_test": 2,
+          "clase_real": 0,
+          "etiqueta_real": "No viral",
+          "clase_predicha": 1,
+          "etiqueta_predicha": "Viral",
+          "probabilidad_viral": 0.519617,
+          "probabilidad_pytorch": 0.495211,
+          "probabilidad_xgboost": 0.522328,
+          "score_engagement": 51.96,
+          "nivel_visual": "Medio",
+          "top_3_factores": [
+            {
+              "factor": "follower_count_log",
+              "contribucion": 0.2843,
+              "valor_escalado": -0.6555
+            },
+            {
+              "factor": "antiguedad_meses",
+              "contribucion": -0.1255,
+              "valor_escalado": -0.4341
+            },
+            {
+              "factor": "is_business_account",
+              "contribucion": -0.1136,
+              "valor_escalado": 0.0
+            }
+          ]
+        },
+        {
+          "indice_test": 4364,
+          "clase_real": 0,
+          "etiqueta_real": "No viral",
+          "clase_predicha": 1,
+          "etiqueta_predicha": "Viral",
+          "probabilidad_viral": 0.54999,
+          "probabilidad_pytorch": 0.655056,
+          "probabilidad_xgboost": 0.538316,
+          "score_engagement": 55.0,
+          "nivel_visual": "Medio",
+          "top_3_factores": [
+            {
+              "factor": "num_hashtags",
+              "contribucion": -0.3223,
+              "valor_escalado": 1.1135
+            },
+            {
+              "factor": "antiguedad_meses",
+              "contribucion": 0.2589,
+              "valor_escalado": 0.1504
+            },
+            {
+              "factor": "follower_count_log",
+              "contribucion": 0.2397,
+              "valor_escalado": -0.4025
+            }
+          ]
+        },
+        {
+          "indice_test": 0,
+          "clase_real": 1,
+          "etiqueta_real": "Viral",
+          "clase_predicha": 1,
+          "etiqueta_predicha": "Viral",
+          "probabilidad_viral": 0.555693,
+          "probabilidad_pytorch": 0.63674,
+          "probabilidad_xgboost": 0.546688,
+          "score_engagement": 55.57,
+          "nivel_visual": "Medio",
+          "top_3_factores": [
+            {
+              "factor": "follower_count_log",
+              "contribucion": 0.3333,
+              "valor_escalado": -0.8428
+            },
+            {
+              "factor": "num_emojis",
+              "contribucion": -0.1047,
+              "valor_escalado": -0.6505
+            },
+            {
+              "factor": "longitud_media_palabra",
+              "contribucion": 0.0992,
+              "valor_escalado": -0.9922
+            }
+          ]
+        }
+      ],
+      "rutas_artefactos": {
+        "modelo_pytorch": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\binario\\red_pytorch_instagram_texto.pt",
+        "modelo_xgboost": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\binario\\xgb_binario_instagram_texto.joblib"
+      }
+    },
+    "tiktok_texto": {
+      "rama": "Texto",
+      "arquitectura_pytorch": "RedTextoDobleRamaGated",
+      "n_features": 67,
+      "n_train": 20568,
+      "n_val": 4407,
+      "n_test": 4408,
+      "tasa_viral_train": 0.3337,
+      "tasa_viral_test": 0.3337,
+      "hiperparametros_ensamble": {
+        "alfa_pytorch": 0.4,
+        "umbral_pytorch_val": 0.37,
+        "umbral_xgb_val": 0.44,
+        "umbral_ensamble_val": 0.41,
+        "epocas_entrenadas": 24,
+        "mejor_roc_auc_val": 0.705242
+      },
+      "val": {
+        "pytorch": {
+          "accuracy": 0.5450419786702972,
+          "f1_score": 0.5557278971859074,
+          "roc_auc": 0.7052415737387918,
+          "precision": 0.41074353095316085,
+          "recall": 0.8589041095890411,
+          "matriz_confusion": [
+            [
+              1148,
+              1799
+            ],
+            [
+              206,
+              1254
+            ]
+          ]
+        },
+        "xgboost": {
+          "accuracy": 0.6158384388472884,
+          "f1_score": 0.5637722236536975,
+          "roc_auc": 0.7127004011509267,
+          "precision": 0.45187938868236266,
+          "recall": 0.7493150684931507,
+          "matriz_confusion": [
+            [
+              1620,
+              1327
+            ],
+            [
+              366,
+              1094
+            ]
+          ]
+        },
+        "ensamble": {
+          "accuracy": 0.5849784433855231,
+          "f1_score": 0.5685303137532437,
+          "roc_auc": 0.7193377523462449,
+          "precision": 0.43360921194674346,
+          "recall": 0.8253424657534246,
+          "matriz_confusion": [
+            [
+              1373,
+              1574
+            ],
+            [
+              255,
+              1205
+            ]
+          ]
+        }
+      },
+      "test": {
+        "pytorch": {
+          "accuracy": 0.5410617059891107,
+          "f1_score": 0.5582004804542476,
+          "roc_auc": 0.7139382042146347,
+          "precision": 0.4111969111969112,
+          "recall": 0.8687967369136642,
+          "matriz_confusion": [
+            [
+              1107,
+              1830
+            ],
+            [
+              193,
+              1278
+            ]
+          ]
+        },
+        "xgboost": {
+          "accuracy": 0.6145644283121597,
+          "f1_score": 0.5695464910058272,
+          "roc_auc": 0.7274394970565885,
+          "precision": 0.45395799676898224,
+          "recall": 0.7641060503059144,
+          "matriz_confusion": [
+            [
+              1585,
+              1352
+            ],
+            [
+              347,
+              1124
+            ]
+          ]
+        },
+        "ensamble": {
+          "accuracy": 0.5841651542649727,
+          "f1_score": 0.5728268468888371,
+          "roc_auc": 0.7325936208069435,
+          "precision": 0.4358156028368794,
+          "recall": 0.8354860639021074,
+          "matriz_confusion": [
+            [
+              1346,
+              1591
+            ],
+            [
+              242,
+              1229
+            ]
+          ]
+        }
+      },
+      "benchmark_3_clases": {
+        "ganador_previo": "xgboost",
+        "accuracy": 0.47254990925589835,
+        "f1_macro": 0.4711645477366151,
+        "roc_auc_ovr": 0.6617851563895687
+      },
+      "mejora_vs_3_clases": {
+        "delta_accuracy": 0.1116,
+        "delta_f1": 0.1017,
+        "delta_roc_auc": 0.0708
+      },
+      "top_5_factores": [
+        {
+          "feature": "tfidf_svd_01",
+          "importancia": 0.163206
+        },
+        {
+          "feature": "tfidf_svd_25",
+          "importancia": 0.124939
+        },
+        {
+          "feature": "antiguedad_meses",
+          "importancia": 0.124096
+        },
+        {
+          "feature": "tfidf_svd_19",
+          "importancia": 0.113353
+        },
+        {
+          "feature": "tfidf_svd_22",
+          "importancia": 0.094214
+        }
+      ],
+      "ejemplos_test": [
+        {
+          "indice_test": 0,
+          "clase_real": 0,
+          "etiqueta_real": "No viral",
+          "clase_predicha": 0,
+          "etiqueta_predicha": "No viral",
+          "probabilidad_viral": 0.274716,
+          "probabilidad_pytorch": 0.147522,
+          "probabilidad_xgboost": 0.359512,
+          "score_engagement": 27.47,
+          "nivel_visual": "Bajo",
+          "top_3_factores": [
+            {
+              "factor": "tfidf_svd_19",
+              "contribucion": -0.1537,
+              "valor_escalado": -0.6413
+            },
+            {
+              "factor": "tfidf_svd_21",
+              "contribucion": 0.1525,
+              "valor_escalado": -0.4965
+            },
+            {
+              "factor": "num_signos_exclamacion",
+              "contribucion": -0.1441,
+              "valor_escalado": 1.319
+            }
+          ]
+        },
+        {
+          "indice_test": 255,
+          "clase_real": 0,
+          "etiqueta_real": "No viral",
+          "clase_predicha": 1,
+          "etiqueta_predicha": "Viral",
+          "probabilidad_viral": 0.550121,
+          "probabilidad_pytorch": 0.663388,
+          "probabilidad_xgboost": 0.47461,
+          "score_engagement": 55.01,
+          "nivel_visual": "Medio",
+          "top_3_factores": [
+            {
+              "factor": "tfidf_svd_41",
+              "contribucion": 0.2299,
+              "valor_escalado": -3.7112
+            },
+            {
+              "factor": "num_signos_exclamacion",
+              "contribucion": -0.2132,
+              "valor_escalado": 2.166
+            },
+            {
+              "factor": "tfidf_svd_03",
+              "contribucion": 0.1444,
+              "valor_escalado": -0.0851
+            }
+          ]
+        },
+        {
+          "indice_test": 5,
+          "clase_real": 1,
+          "etiqueta_real": "Viral",
+          "clase_predicha": 1,
+          "etiqueta_predicha": "Viral",
+          "probabilidad_viral": 0.417842,
+          "probabilidad_pytorch": 0.426941,
+          "probabilidad_xgboost": 0.411775,
+          "score_engagement": 41.78,
+          "nivel_visual": "Medio",
+          "top_3_factores": [
+            {
+              "factor": "tfidf_svd_22",
+              "contribucion": -0.1663,
+              "valor_escalado": 1.9225
+            },
+            {
+              "factor": "tfidf_svd_19",
+              "contribucion": 0.1401,
+              "valor_escalado": 4.8637
+            },
+            {
+              "factor": "tfidf_svd_32",
+              "contribucion": -0.1029,
+              "valor_escalado": 0.3051
+            }
+          ]
+        }
+      ],
+      "rutas_artefactos": {
+        "modelo_pytorch": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\binario\\red_pytorch_tiktok_texto.pt",
+        "modelo_xgboost": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\binario\\xgb_binario_tiktok_texto.joblib"
+      }
+    },
+    "multired_texto": {
+      "rama": "Texto",
+      "arquitectura_pytorch": "RedTextoDobleRamaGated",
+      "n_features": 69,
+      "n_train": 21000,
+      "n_val": 4500,
+      "n_test": 4500,
+      "tasa_viral_train": 0.3336,
+      "tasa_viral_test": 0.3309,
+      "hiperparametros_ensamble": {
+        "alfa_pytorch": 0.35,
+        "umbral_pytorch_val": 0.44,
+        "umbral_xgb_val": 0.44,
+        "umbral_ensamble_val": 0.47,
+        "epocas_entrenadas": 35,
+        "mejor_roc_auc_val": 0.744971
+      },
+      "val": {
+        "pytorch": {
+          "accuracy": 0.6233333333333333,
+          "f1_score": 0.5906785800531272,
+          "roc_auc": 0.744970784160059,
+          "precision": 0.4644891758450437,
+          "recall": 0.8110079575596817,
+          "matriz_confusion": [
+            [
+              1582,
+              1410
+            ],
+            [
+              285,
+              1223
+            ]
+          ]
+        },
+        "xgboost": {
+          "accuracy": 0.6375555555555555,
+          "f1_score": 0.5975820379965457,
+          "roc_auc": 0.7565564981418176,
+          "precision": 0.4758349705304519,
+          "recall": 0.803050397877984,
+          "matriz_confusion": [
+            [
+              1658,
+              1334
+            ],
+            [
+              297,
+              1211
+            ]
+          ]
+        },
+        "ensamble": {
+          "accuracy": 0.6644444444444444,
+          "f1_score": 0.596903363587827,
+          "roc_auc": 0.7629783534163606,
+          "precision": 0.49955317247542447,
+          "recall": 0.7413793103448276,
+          "matriz_confusion": [
+            [
+              1872,
+              1120
+            ],
+            [
+              390,
+              1118
+            ]
+          ]
+        }
+      },
+      "test": {
+        "pytorch": {
+          "accuracy": 0.5904444444444444,
+          "f1_score": 0.557927560566083,
+          "roc_auc": 0.724625667381678,
+          "precision": 0.43395522388059704,
+          "recall": 0.781061114842176,
+          "matriz_confusion": [
+            [
+              1494,
+              1517
+            ],
+            [
+              326,
+              1163
+            ]
+          ]
+        },
+        "xgboost": {
+          "accuracy": 0.6188888888888889,
+          "f1_score": 0.5648312611012434,
+          "roc_auc": 0.7314618059280735,
+          "precision": 0.45391517128874387,
+          "recall": 0.7474815312290127,
+          "matriz_confusion": [
+            [
+              1672,
+              1339
+            ],
+            [
+              376,
+              1113
+            ]
+          ]
+        },
+        "ensamble": {
+          "accuracy": 0.6444444444444445,
+          "f1_score": 0.5647442872687704,
+          "roc_auc": 0.7388626970862825,
+          "precision": 0.47462277091906724,
+          "recall": 0.697112155809268,
+          "matriz_confusion": [
+            [
+              1862,
+              1149
+            ],
+            [
+              451,
+              1038
+            ]
+          ]
+        }
+      },
+      "benchmark_3_clases": {
+        "ganador_previo": "xgboost",
+        "accuracy": 0.47244444444444444,
+        "f1_macro": 0.47013450573139653,
+        "roc_auc_ovr": 0.6761371860799127
+      },
+      "mejora_vs_3_clases": {
+        "delta_accuracy": 0.172,
+        "delta_f1": 0.0946,
+        "delta_roc_auc": 0.0627
+      },
+      "top_5_factores": [
+        {
+          "feature": "tfidf_svd_16",
+          "importancia": 0.173012
+        },
+        {
+          "feature": "densidad_lexica",
+          "importancia": 0.151793
+        },
+        {
+          "feature": "antiguedad_meses",
+          "importancia": 0.10319
+        },
+        {
+          "feature": "tfidf_svd_14",
+          "importancia": 0.101742
+        },
+        {
+          "feature": "tfidf_svd_02",
+          "importancia": 0.091438
+        }
+      ],
+      "ejemplos_test": [
+        {
+          "indice_test": 0,
+          "clase_real": 0,
+          "etiqueta_real": "No viral",
+          "clase_predicha": 1,
+          "etiqueta_predicha": "Viral",
+          "probabilidad_viral": 0.606965,
+          "probabilidad_pytorch": 0.646792,
+          "probabilidad_xgboost": 0.58552,
+          "score_engagement": 60.7,
+          "nivel_visual": "Medio",
+          "top_3_factores": [
+            {
+              "factor": "tfidf_svd_02",
+              "contribucion": 0.2859,
+              "valor_escalado": 7.7451
+            },
+            {
+              "factor": "tfidf_svd_35",
+              "contribucion": 0.1149,
+              "valor_escalado": 0.545
+            },
+            {
+              "factor": "densidad_lexica",
+              "contribucion": 0.1096,
+              "valor_escalado": 0.7088
+            }
+          ]
+        },
+        {
+          "indice_test": 2516,
+          "clase_real": 0,
+          "etiqueta_real": "No viral",
+          "clase_predicha": 1,
+          "etiqueta_predicha": "Viral",
+          "probabilidad_viral": 0.549987,
+          "probabilidad_pytorch": 0.550511,
+          "probabilidad_xgboost": 0.549705,
+          "score_engagement": 55.0,
+          "nivel_visual": "Medio",
+          "top_3_factores": [
+            {
+              "factor": "tfidf_svd_02",
+              "contribucion": -0.1557,
+              "valor_escalado": -0.4659
+            },
+            {
+              "factor": "tfidf_svd_01",
+              "contribucion": 0.0941,
+              "valor_escalado": 4.5119
+            },
+            {
+              "factor": "densidad_lexica",
+              "contribucion": 0.0929,
+              "valor_escalado": 0.7088
+            }
+          ]
+        },
+        {
+          "indice_test": 1,
+          "clase_real": 1,
+          "etiqueta_real": "Viral",
+          "clase_predicha": 0,
+          "etiqueta_predicha": "No viral",
+          "probabilidad_viral": 0.238311,
+          "probabilidad_pytorch": 0.244014,
+          "probabilidad_xgboost": 0.23524,
+          "score_engagement": 23.83,
+          "nivel_visual": "Bajo",
+          "top_3_factores": [
+            {
+              "factor": "tfidf_svd_16",
+              "contribucion": -0.2872,
+              "valor_escalado": 1.2761
+            },
+            {
+              "factor": "tfidf_svd_48",
+              "contribucion": -0.2208,
+              "valor_escalado": -1.8065
+            },
+            {
+              "factor": "hora_publicacion",
+              "contribucion": 0.2028,
+              "valor_escalado": -1.7212
+            }
+          ]
+        }
+      ],
+      "rutas_artefactos": {
+        "modelo_pytorch": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\binario\\red_pytorch_multired_texto.pt",
+        "modelo_xgboost": "C:\\Users\\usuario\\Desktop\\EPN\\Semestres\\QuintoSemestre\\IA\\Proyecto_IA\\modelos_guardados\\binario\\xgb_binario_multired_texto.joblib"
+      }
+    }
+  }
+}
