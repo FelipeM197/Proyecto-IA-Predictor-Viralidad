@@ -13,7 +13,7 @@ import pandas as pd
 import torch
 
 from config import settings
-from src.inferencia.puente_audio_librosa import extraer_caracteristicas_audio
+from src.inferencia.puente_audio_librosa import GENEROS_CONTRATO, extraer_caracteristicas_audio
 from src.modelos.calibracion_y_ensamble import aplicar_temperatura
 from src.modelos.entrenador_gpu_extremos import RedAudioPLRGRN, RedTextoGMU
 from src.preprocesamiento.limpieza_texto_10_secciones import _extraer_rasgos_lexicos
@@ -34,6 +34,20 @@ UNIDADES_VARIABLES = {
     "loudness": "dB",
     "duration": "ms",
     "hora_publicacion": "h",
+}
+
+VARIABLES_EXCLUIDAS_MEJORAR = {"duration", "duracion_log"}
+
+VARIABLES_PRIORITARIAS = {
+    "loudness",
+    "energy",
+    "tempo",
+    "danceability",
+    "num_palabras",
+    "densidad_lexica",
+    "longitud_gancho_50",
+    "tiene_cta_texto",
+    "hora_publicacion",
 }
 
 ETIQUETAS_VARIABLES = {
@@ -177,12 +191,27 @@ def _construir_diagnostico_umbrales(
                 "detalle": detalle,
             }
             if estado == "en_rango":
+                # Excluir variables degeneradas (P25 == P75) que no aportan senal discriminativa
+                if abs(p75 - p25) < 1e-9:
+                    continue
                 favor.append(registro)
             else:
+                if variable in VARIABLES_EXCLUIDAS_MEJORAR:
+                    continue
                 mejorar.append(registro)
 
-    favor.sort(key=lambda r: float(r["desviacion_relativa"]))
-    mejorar.sort(key=lambda r: float(r["desviacion_relativa"]), reverse=True)
+    favor.sort(
+        key=lambda r: (
+            0 if r["variable"] in VARIABLES_PRIORITARIAS else 1,
+            float(r["desviacion_relativa"]),
+        )
+    )
+    mejorar.sort(
+        key=lambda r: (
+            0 if r["variable"] in VARIABLES_PRIORITARIAS else 1,
+            -float(r["desviacion_relativa"]),
+        )
+    )
     return favor[:3], mejorar[:3]
 
 
@@ -380,7 +409,7 @@ class MotorInferenciaMultimodal:
         palabras = max(fila_cruda["num_palabras"], 1.0)
         fila_cruda["ratio_hashtags_palabra"] = float(fila_cruda["num_hashtags"] / palabras)
         fila_cruda["hora_publicacion"] = float(np.clip(hora_publicacion, 0, 23))
-        fila_cruda["tiene_texto_secundario"] = 0.0
+        fila_cruda["tiene_texto_secundario"] = 1.0 if ("\n" in texto_limpio or len(texto_limpio) > 100) else 0.0
 
         cols_x: list[str] = paquete["cols_x"]  # type: ignore[assignment]
         if plataforma == "instagram":
@@ -445,7 +474,8 @@ class MotorInferenciaMultimodal:
                 nombre_archivo_audio=nombre_archivo_audio,
             )
             modalidades_fusion["audio"] = (prob_audio, self._obtener_auc("audio_canciones"))
-            valores_explicabilidad.append(("audio", "audio_canciones", crudo_audio))
+            ds_audio_umbrales = "tiktok_pistas" if plat == "tiktok" else "audio_canciones"
+            valores_explicabilidad.append(("audio", ds_audio_umbrales, crudo_audio))
 
         if texto_valido is not None:
             ds_texto = f"{plat}_texto"
@@ -467,6 +497,34 @@ class MotorInferenciaMultimodal:
             umbrales_por_dataset=umbrales,
         )
 
+        silencio_sec = float(metricas_audio.get("silencio_inicial_sec", 0.0) or 0.0)
+        if audio is not None and silencio_sec > 1.0:
+            registro_silencio: dict[str, object] = {
+                "variable": "silencio_inicial_sec",
+                "etiqueta": "Silencio al inicio del audio",
+                "modalidad": "audio",
+                "valor_actual": round(silencio_sec, 3),
+                "p25": 0.0,
+                "p50": 0.12,
+                "p75": 0.35,
+                "estado": "por_encima",
+                "desviacion_relativa": round(silencio_sec, 4),
+                "detalle": f"silencio_inicial_sec: {silencio_sec:.2f} s (por encima del maximo recomendado: 1.0 s)",
+            }
+            top_mejorar = [registro_silencio] + [
+                item for item in top_mejorar if item.get("variable") != "silencio_inicial_sec"
+            ]
+            top_mejorar = top_mejorar[:3]
+
+        canciones_recomendadas: list[dict[str, object]] = []
+        if audio is not None:
+            tempo_detectado = float(metricas_audio.get("tempo_bpm", 120.0) or 120.0)
+            canciones_recomendadas = recomendar_canciones_referencia(
+                genero=genero_musical,
+                tempo_bpm=tempo_detectado,
+                top_k=3,
+            )
+
         return {
             "plataforma": plat,
             "genero_musical": genero_musical,
@@ -478,10 +536,157 @@ class MotorInferenciaMultimodal:
             "metricas_fisicas_audio": metricas_audio,
             "top_favor": top_favor,
             "top_mejorar": top_mejorar,
+            "canciones_recomendadas": canciones_recomendadas,
         }
 
 
+_INDICE_CANCIONES_VIRALES: pd.DataFrame | None = None
 _INSTANCIA_MOTOR: MotorInferenciaMultimodal | None = None
+
+
+def _normalizar_genero_catalogo(raw: str) -> str:
+    texto = str(raw or "").strip().lower()
+    if texto in GENEROS_CONTRATO:
+        return texto
+    if any(k in texto for k in ("acoustic", "folk", "singer-songwriter", "songwriter", "country", "bluegrass")):
+        return "acustico_folk"
+    if any(k in texto for k in ("edm", "electro", "dance", "house", "techno", "trance", "dubstep", "club", "disco", "drum-and-bass", "breakbeat", "tiktok")):
+        return "electronica_dance"
+    if any(k in texto for k in ("hip-hop", "hip hop", "rap", "trap")):
+        return "hip_hop_rap"
+    if any(k in texto for k in ("indie", "alt-rock", "alternative", "grunge")):
+        return "indie_alternativo"
+    if any(k in texto for k in ("jazz", "classical", "piano", "ambient", "opera", "blues")):
+        return "jazz_clasica"
+    if any(k in texto for k in ("latin", "reggaeton", "salsa", "bachata", "brazil", "mpb", "samba")):
+        return "latino_reggaeton"
+    if any(k in texto for k in ("metal", "punk", "hardcore", "emo")):
+        return "metal_punk"
+    if any(k in texto for k in ("r-n-b", "r&b", "soul", "funk", "gospel")):
+        return "r_and_b_soul"
+    if "rock" in texto:
+        return "rock"
+    if any(k in texto for k in ("pop", "k-pop", "j-pop", "cantopop", "mandopop", "synth-pop")):
+        return "pop"
+    return "otros"
+
+
+def _cargar_indice_canciones_virales() -> pd.DataFrame:
+    global _INDICE_CANCIONES_VIRALES
+    if _INDICE_CANCIONES_VIRALES is not None:
+        return _INDICE_CANCIONES_VIRALES
+
+    marcos: list[pd.DataFrame] = []
+    ruta_spotify = settings.DATOS_CRUDOS_DIR / "audio" / "spotify_tracks_hf.csv"
+    if ruta_spotify.is_file():
+        df_sp = pd.read_csv(
+            ruta_spotify,
+            usecols=["track_name", "artists", "popularity", "tempo", "track_genre"],
+        ).dropna(subset=["track_name", "artists", "popularity", "tempo"])
+        df_sp = df_sp[df_sp["tempo"] > 0]
+        if not df_sp.empty:
+            corte_sp = float(df_sp["popularity"].quantile(0.75))
+            df_sp = df_sp[df_sp["popularity"] >= corte_sp].copy()
+            marcos.append(
+                pd.DataFrame(
+                    {
+                        "cancion": df_sp["track_name"].astype(str).str.strip(),
+                        "artista": df_sp["artists"].astype(str).str.strip(),
+                        "bpm": df_sp["tempo"].astype(float),
+                        "genero": df_sp["track_genre"].map(_normalizar_genero_catalogo),
+                        "popularidad": df_sp["popularity"].astype(float),
+                    }
+                )
+            )
+
+    ruta_tiktok = settings.DATOS_CRUDOS_DIR / "tiktok" / "tiktok.csv"
+    if ruta_tiktok.is_file():
+        df_tk = pd.read_csv(
+            ruta_tiktok,
+            usecols=["track_name", "artist_name", "popularity", "tempo", "genre"],
+        ).dropna(subset=["track_name", "artist_name", "popularity", "tempo"])
+        df_tk = df_tk[df_tk["tempo"] > 0]
+        if not df_tk.empty:
+            corte_tk = float(df_tk["popularity"].quantile(0.75))
+            df_tk = df_tk[df_tk["popularity"] >= corte_tk].copy()
+            marcos.append(
+                pd.DataFrame(
+                    {
+                        "cancion": df_tk["track_name"].astype(str).str.strip(),
+                        "artista": df_tk["artist_name"].astype(str).str.strip(),
+                        "bpm": df_tk["tempo"].astype(float),
+                        "genero": df_tk["genre"].map(_normalizar_genero_catalogo),
+                        "popularidad": df_tk["popularity"].astype(float),
+                    }
+                )
+            )
+
+    if not marcos:
+        _INDICE_CANCIONES_VIRALES = pd.DataFrame(
+            columns=["cancion", "artista", "bpm", "genero", "popularidad"]
+        )
+        return _INDICE_CANCIONES_VIRALES
+
+    combinado = pd.concat(marcos, ignore_index=True)
+    combinado = combinado[
+        (combinado["cancion"] != "") & (combinado["artista"] != "")
+    ].copy()
+    combinado["_clave"] = (
+        combinado["cancion"].str.lower() + "||" + combinado["artista"].str.lower()
+    )
+    combinado = (
+        combinado.sort_values("popularidad", ascending=False)
+        .drop_duplicates(subset=["_clave"], keep="first")
+        .drop(columns=["_clave"])
+        .reset_index(drop=True)
+    )
+    _INDICE_CANCIONES_VIRALES = combinado
+    return _INDICE_CANCIONES_VIRALES
+
+
+def recomendar_canciones_referencia(
+    genero: str,
+    tempo_bpm: float,
+    top_k: int = 3,
+) -> list[dict[str, object]]:
+    """Sugiere pistas reales de alto rendimiento cercanas al tempo y genero del clip."""
+    indice = _cargar_indice_canciones_virales()
+    if indice.empty or top_k <= 0:
+        return []
+
+    genero_norm = _normalizar_genero_catalogo(genero)
+    subconjunto = indice[indice["genero"] == genero_norm]
+    if len(subconjunto) < top_k:
+        subconjunto = indice
+
+    candidatos = subconjunto.copy()
+    candidatos["_puntaje"] = (
+        (candidatos["bpm"] - float(tempo_bpm)).abs()
+        - 0.5 * candidatos["popularidad"]
+    )
+    candidatos = candidatos.sort_values(
+        ["_puntaje", "popularidad"],
+        ascending=[True, False],
+    )
+
+    recomendadas: list[dict[str, object]] = []
+    vistas: set[str] = set()
+    for fila in candidatos.itertuples(index=False):
+        clave = str(fila.cancion).strip().lower()
+        if clave in vistas:
+            continue
+        vistas.add(clave)
+        recomendadas.append(
+            {
+                "cancion": str(fila.cancion),
+                "artista": str(fila.artista),
+                "bpm": round(float(fila.bpm), 1),
+                "genero": str(fila.genero),
+            }
+        )
+        if len(recomendadas) >= top_k:
+            break
+    return recomendadas
 
 
 def obtener_motor() -> MotorInferenciaMultimodal:

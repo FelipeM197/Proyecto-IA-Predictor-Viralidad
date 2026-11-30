@@ -60,40 +60,62 @@ COLUMNAS_AUDIO_CONTRATO = [
 def _cargar_onda_acotada(
     fuente: str | Path | bytes,
     nombre_archivo: str | None = None,
-) -> tuple[np.ndarray, int]:
+) -> tuple[np.ndarray, int, float, float, float]:
+    ruta_tmp: Path | None = None
     if isinstance(fuente, bytes):
         sufijo = Path(nombre_archivo).suffix.lower() if nombre_archivo else ".wav"
         if not sufijo:
             sufijo = ".wav"
         archivo_tmp = tempfile.NamedTemporaryFile(suffix=sufijo, delete=False)
         ruta_tmp = Path(archivo_tmp.name)
-        try:
-            archivo_tmp.write(fuente)
-            archivo_tmp.close()
-            onda, sr = librosa.load(
-                str(ruta_tmp),
-                sr=settings.SAMPLE_RATE,
-                mono=True,
-                duration=settings.MAX_AUDIO_DURATION_SEC,
-            )
-        finally:
-            if ruta_tmp.exists():
-                os.unlink(ruta_tmp)
+        archivo_tmp.write(fuente)
+        archivo_tmp.close()
+        ruta_trabajo = ruta_tmp
     else:
-        ruta = Path(fuente)
-        if not ruta.is_file():
-            raise FileNotFoundError(f"No se encontro el archivo de audio: {ruta}")
-        onda, sr = librosa.load(
-            str(ruta),
+        ruta_trabajo = Path(fuente)
+        if not ruta_trabajo.is_file():
+            raise FileNotFoundError(f"No se encontro el archivo de audio: {ruta_trabajo}")
+
+    try:
+        duracion_real_sec = float(librosa.get_duration(path=str(ruta_trabajo)))
+
+        # El silencio inicial se mide al comienzo antes de desplazar la ventana de analisis
+        onda_inicio, sr_inicio = librosa.load(
+            str(ruta_trabajo),
             sr=settings.SAMPLE_RATE,
             mono=True,
-            duration=settings.MAX_AUDIO_DURATION_SEC,
+            offset=0.0,
+            duration=5.0,
         )
+        if onda_inicio.size > 0:
+            _, intervalo_activo = librosa.effects.trim(
+                onda_inicio,
+                top_db=settings.SILENCE_THRESHOLD_DB,
+            )
+            silencio_inicial_sec = (
+                float(intervalo_activo[0] / sr_inicio)
+                if len(intervalo_activo) >= 2
+                else 0.0
+            )
+        else:
+            silencio_inicial_sec = 0.0
+
+        offset_analisis_sec = round(duracion_real_sec * 0.20, 2) if duracion_real_sec > 45.0 else 0.0
+        onda, sr = librosa.load(
+            str(ruta_trabajo),
+            sr=settings.SAMPLE_RATE,
+            mono=True,
+            offset=offset_analisis_sec,
+            duration=30.0,
+        )
+    finally:
+        if ruta_tmp is not None and ruta_tmp.exists():
+            os.unlink(ruta_tmp)
 
     onda_f32 = np.asarray(onda, dtype=np.float32)
     if onda_f32.size == 0:
         raise ValueError("El archivo de audio no contiene muestras validas.")
-    return onda_f32, int(sr)
+    return onda_f32, int(sr), duracion_real_sec, offset_analisis_sec, silencio_inicial_sec
 
 
 def _estimar_tonalidad_y_modo(chroma_media: np.ndarray) -> tuple[int, int]:
@@ -120,22 +142,45 @@ def extraer_caracteristicas_audio(
     nombre_archivo: str | None = None,
 ) -> dict[str, object]:
     """Extrae las 28 variables exactas de audio_canciones y metricas fisicas auxiliares."""
-    y, sr = _cargar_onda_acotada(fuente, nombre_archivo=nombre_archivo)
-    duracion_sec = float(len(y) / sr)
-    duracion_ms = duracion_sec * 1000.0
+    y, sr, duracion_real_sec, offset_analisis_sec, silencio_inicial_sec = _cargar_onda_acotada(
+        fuente,
+        nombre_archivo=nombre_archivo,
+    )
+    duracion_analizada_sec = float(len(y) / sr)
 
-    _, intervalo_activo = librosa.effects.trim(y, top_db=settings.SILENCE_THRESHOLD_DB)
-    silencio_inicial_sec = float(intervalo_activo[0] / sr) if len(intervalo_activo) >= 2 else 0.0
+    # Recorta el silencio inicial solo cuando se analiza desde el principio para no inflar pistas apagadas
+    muestra_inicio = int(round(silencio_inicial_sec * sr)) if offset_analisis_sec == 0.0 else 0
+    y_activa = (
+        y[muestra_inicio:]
+        if 0 < muestra_inicio < len(y) and (len(y) - muestra_inicio) >= settings.N_FFT
+        else y
+    )
+
+    if duracion_real_sec < 60.0:
+        # Neutraliza duracion en clips cortos usando mediana de entrenamiento para no castigar Reels/Shorts
+        duracion_ms = 205000.0
+        duracion_log = float(np.log1p(205.0))
+    else:
+        duracion_ms = duracion_real_sec * 1000.0
+        duracion_log = float(np.log1p(max(duracion_real_sec, 0.0)))
 
     n_fft = settings.N_FFT
     hop = settings.HOP_LENGTH
 
-    rms_frames = librosa.feature.rms(y=y, frame_length=n_fft, hop_length=hop)[0]
+    rms_frames = librosa.feature.rms(y=y_activa, frame_length=n_fft, hop_length=hop)[0]
     rms_media = float(np.mean(rms_frames)) if rms_frames.size else 0.0
     rms_std = float(np.std(rms_frames)) if rms_frames.size else 0.0
-    loudness = float(np.clip(20.0 * np.log10(max(rms_media, 1e-6)), -60.0, 0.0))
+    rms_val = float(np.sqrt(np.mean(rms_frames**2))) + 1e-9 if rms_frames.size else 1e-9
+    # Compensacion de cresta (+3 dB) sobre tramo activo para alinear a escala Spotify
+    loudness = float(np.clip(20.0 * np.log10(rms_val) + 3.0, -60.0, 0.0))
+    loudness_norm = float(np.clip((loudness + 20.0) / 17.0, 0.0, 1.0))
 
-    espectro = np.abs(librosa.stft(y=y, n_fft=n_fft, hop_length=hop))
+    y_harm, y_perc = librosa.effects.hpss(y_activa)
+    energia_harm = float(np.sum(y_harm**2))
+    energia_perc = float(np.sum(y_perc**2))
+    ratio_percusivo = float(np.clip(energia_perc / (energia_harm + energia_perc + 1e-12), 0.0, 1.0))
+
+    espectro = np.abs(librosa.stft(y=y_activa, n_fft=n_fft, hop_length=hop))
     frecuencias = librosa.fft_frequencies(sr=sr, n_fft=n_fft)
     centroide_frames = librosa.feature.spectral_centroid(S=espectro, sr=sr)[0]
     centroide_medio = float(np.mean(centroide_frames)) if centroide_frames.size else 0.0
@@ -143,27 +188,25 @@ def extraer_caracteristicas_audio(
     rolloff_medio = float(np.mean(rolloff_frames)) if rolloff_frames.size else 0.0
     planitud_frames = librosa.feature.spectral_flatness(S=espectro)[0]
     planitud_media = float(np.mean(planitud_frames)) if planitud_frames.size else 0.0
-    zcr_frames = librosa.feature.zero_crossing_rate(y=y, frame_length=n_fft, hop_length=hop)[0]
+    zcr_frames = librosa.feature.zero_crossing_rate(y=y_activa, frame_length=n_fft, hop_length=hop)[0]
     zcr_media = float(np.mean(zcr_frames)) if zcr_frames.size else 0.0
 
     chroma = librosa.feature.chroma_stft(S=espectro**2, sr=sr)
     chroma_media = np.mean(chroma, axis=1) if chroma.size else np.zeros(12, dtype=np.float32)
     key, mode = _estimar_tonalidad_y_modo(chroma_media)
 
-    envolvente_onset = librosa.onset.onset_strength(y=y, sr=sr, hop_length=hop)
+    envolvente_onset = librosa.onset.onset_strength(y=y_activa, sr=sr, hop_length=hop)
     tempo_crudo, _ = librosa.beat.beat_track(onset_envelope=envolvente_onset, sr=sr, hop_length=hop)
     tempo = float(np.atleast_1d(tempo_crudo)[0])
     if not np.isfinite(tempo) or tempo <= 0.0:
         tempo = 120.0
     tempo = float(np.clip(tempo, 40.0, 220.0))
 
-    # Mapeo a proxies acusticos en [0, 1] alineados con la dinamica fisica de la onda
     nyquist = max(sr / 2.0, 1.0)
     centroide_norm = float(np.clip(centroide_medio / (nyquist * 0.45), 0.0, 1.0))
     rolloff_norm = float(np.clip(rolloff_medio / (nyquist * 0.85), 0.0, 1.0))
-    rms_norm = float(np.clip(rms_media / 0.25, 0.0, 1.0))
 
-    energy = float(np.clip(0.70 * rms_norm + 0.30 * centroide_norm, 0.0, 1.0))
+    energy = float(np.clip(0.55 * loudness_norm + 0.25 * ratio_percusivo + 0.20 * centroide_norm, 0.0, 1.0))
 
     media_onset = float(np.mean(envolvente_onset)) if envolvente_onset.size else 0.0
     std_onset = float(np.std(envolvente_onset)) if envolvente_onset.size else 0.0
@@ -173,11 +216,35 @@ def extraer_caracteristicas_audio(
 
     acousticness = float(np.clip(1.0 - (0.55 * min(planitud_media * 4.0, 1.0) + 0.45 * rolloff_norm), 0.0, 1.0))
 
-    potencia_total = float(np.sum(espectro**2)) + 1e-12
     mascara_voz = (frecuencias >= 300.0) & (frecuencias <= 3400.0)
-    ratio_banda_vocal = float(np.sum((espectro[mascara_voz, :] ** 2)) / potencia_total)
-    speechiness = float(np.clip(0.55 * ratio_banda_vocal + 0.45 * min(zcr_media / 0.18, 1.0), 0.0, 1.0))
-    instrumentalness = float(np.clip((1.0 - ratio_banda_vocal) * 1.15 - 0.20 * min(zcr_media / 0.18, 1.0), 0.0, 1.0))
+    if chroma.ndim == 2 and chroma.shape[1] >= 2:
+        normas_c = np.linalg.norm(chroma, axis=0, keepdims=True) + 1e-9
+        chroma_norm = chroma / normas_c
+        similitud_adj = np.sum(chroma_norm[:, :-1] * chroma_norm[:, 1:], axis=0)
+        estabilidad_chroma = float(np.clip(np.mean(similitud_adj), 0.0, 1.0))
+    else:
+        estabilidad_chroma = 1.0
+    inestabilidad_tonal = float(np.clip(1.0 - estabilidad_chroma, 0.0, 1.0))
+
+    if np.any(mascara_voz):
+        env_vocal = np.sqrt(np.mean(espectro[mascara_voz, :] ** 2, axis=0))
+        mod_vocal = float(np.clip((np.std(env_vocal) / (np.mean(env_vocal) + 1e-9)) / 1.5, 0.0, 1.0))
+    else:
+        mod_vocal = 0.0
+    zcr_norm = float(np.clip(zcr_media / 0.18, 0.0, 1.0))
+    raw_speech = float(np.clip(0.35 * zcr_norm + 0.40 * inestabilidad_tonal + 0.25 * mod_vocal, 0.0, 1.0))
+    speechiness = float(np.clip(raw_speech**2.2, 0.01, 0.96))
+
+    espectro_harm = np.abs(librosa.stft(y=y_harm, n_fft=n_fft, hop_length=hop))
+    banda_harm = espectro_harm[mascara_voz, :] if np.any(mascara_voz) else espectro_harm
+    if banda_harm.ndim == 2 and banda_harm.shape[1] >= 2:
+        banda_norm = banda_harm / (float(np.mean(banda_harm)) + 1e-9)
+        flujo_vocal = np.sqrt(np.mean(np.diff(banda_norm, axis=1) ** 2, axis=0))
+        variabilidad_vocal = float(np.std(flujo_vocal))
+    else:
+        variabilidad_vocal = 0.0
+    # Decaimiento exponencial: alta variabilidad en banda armonica vocal implica presencia de voz
+    instrumentalness = float(np.clip(np.exp(-variabilidad_vocal / 0.12), 0.0, 0.99))
 
     cv_rms = rms_std / (rms_media + 1e-6)
     liveness = float(np.clip(cv_rms / 1.5, 0.0, 1.0))
@@ -186,11 +253,10 @@ def extraer_caracteristicas_audio(
     brillo_armonico = float(np.clip(0.60 * centroide_norm + 0.40 * min(concentracion_chroma / 4.0, 1.0), 0.0, 1.0))
     valence = float(np.clip(0.75 * brillo_armonico + 0.25 * float(mode), 0.0, 1.0))
 
-    indice_impacto = float(energy * (loudness + 60.0) / 60.0)
-    densidad_ritmica = float(danceability * (tempo / 120.0))
+    indice_impacto = float(energy * loudness_norm)
+    densidad_ritmica = float((tempo / 200.0) * danceability)
     contraste_emocional = float(valence * energy)
-    ratio_voz_acustica = float(speechiness / (acousticness + 0.05))
-    duracion_log = float(np.log1p(max(duracion_ms, 0.0)))
+    ratio_voz_acustica = float(speechiness / (acousticness + 1e-4))
 
     genero_limpio = str(genero_musical or "otros").strip().lower()
     if genero_limpio not in GENEROS_CONTRATO:
@@ -222,8 +288,11 @@ def extraer_caracteristicas_audio(
         "caracteristicas": caracteristicas,
         "genero_normalizado": genero_limpio,
         "metricas_fisicas": {
-            "silencio_inicial_sec": round(silencio_inicial_sec, 3),
+            "duracion_real_sec": round(duracion_real_sec, 2),
+            "duracion_analizada_sec": round(duracion_analizada_sec, 2),
+            "offset_analisis_sec": round(offset_analisis_sec, 2),
             "tempo_bpm": round(tempo, 2),
-            "duracion_sec": round(duracion_sec, 2),
+            "silencio_inicial_sec": round(silencio_inicial_sec, 3),
+            "duracion_sec": round(duracion_real_sec, 2),
         },
     }

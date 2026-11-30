@@ -13,6 +13,77 @@ from config import settings
 PATRON_EMOJIS = re.compile(r"[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0001F1E6-\U0001F1FF]")
 PATRON_NUMERACION = re.compile(r"^\s*(?:\d+[\.\)]\s*|[-*]\s*)")
 
+TRADUCCION_ACCIONES_EDITOR: dict[str, str] = {
+    "silencio_inicial_sec": "Recorta los primeros segundos de silencio al inicio del clip para que el sonido arranque de golpe.",
+    "loudness": "Sube el volumen de la pista o cambiala por una cancion con mas fuerza y ritmo.",
+    "energy": "Sube el volumen de la pista o cambiala por una cancion con mas fuerza y ritmo.",
+    "instrumentalness": "Usa una pista con presencia vocal mas clara o agrega voz en off sobre la musica.",
+    "speechiness": "Usa una pista con presencia vocal mas clara o agrega voz en off sobre la musica.",
+    "tempo": "Prueba una cancion con un pulso mas marcado y agil para mantener la atencion.",
+    "danceability": "Prueba una cancion con un pulso mas marcado y agil para mantener la atencion.",
+    "longitud_gancho_50": "Reescribe la primera linea del titulo o caption con un gancho mas directo que despierte curiosidad.",
+    "densidad_lexica": "Evita repetir palabras y usa terminos mas concretos sobre el tema del video.",
+    "hora_publicacion": "Reprograma la publicacion para un horario de mayor actividad en la plataforma.",
+    "tiene_cta_texto": "Cierra el texto con una pregunta o llamado a la accion simple (por ejemplo, pedir que comenten o guarden).",
+    "acousticness": "Equilibra la mezcla con un acompanamiento mas dinamico para que no suene apagada.",
+    "valence": "Prueba una melodia o tono de voz con mayor brillo expresivo acorde al mensaje.",
+    "liveness": "Graba o mezcla el sonido en un entorno mas limpio y cercano para ganar claridad.",
+    "indice_impacto": "Refuerza la entrada del audio con un golpe ritmico mas definido desde el primer segundo.",
+    "densidad_ritmica": "Ajusta el corte del video al pulso de una pista con ritmo mas constante.",
+    "contraste_emocional": "Combina musica mas expresiva con transiciones alineadas al momento principal del clip.",
+    "ratio_voz_acustica": "Destaca la voz principal sobre la base musical para que el mensaje se entienda rapido.",
+    "num_signos_pregunta": "Incluye una pregunta directa en el texto para invitar a que comenten.",
+    "num_signos_exclamacion": "Da mas enfasis a la frase principal sin recargar el texto con signos.",
+    "ratio_mayusculas": "Usa mayusculas solo en palabras clave para facilitar una lectura comoda.",
+}
+
+_ACCIONES_RELLENO_EDITOR = (
+    "Asegurate de que el inicio del clip entre directo en materia sin pausas largas.",
+    "Revisa que la primera linea del texto resuma la idea principal en pocas palabras.",
+    "Publica en una franja horaria donde tu audiencia suele estar mas activa.",
+)
+
+
+def _traducir_item_editor(item: dict[str, object]) -> str:
+    variable = str(item.get("variable", "")).strip()
+    estado = str(item.get("estado", "")).strip()
+
+    if variable in ("num_palabras", "num_caracteres"):
+        if estado == "por_debajo":
+            return "Amplia un poco la descripcion con contexto claro."
+        return "Acorta el texto para que se lea de un vistazo."
+
+    if variable == "num_hashtags":
+        if estado == "por_encima":
+            return "Reduce los hashtags a solo 2 o 4 etiquetas relevantes."
+        return "Agrega 2 o 3 hashtags especificos del tema."
+
+    if variable in TRADUCCION_ACCIONES_EDITOR:
+        return TRADUCCION_ACCIONES_EDITOR[variable]
+
+    etiqueta = str(item.get("etiqueta", variable or "este aspecto")).lower()
+    return f"Ajusta {etiqueta} en el editor para mejorar el ritmo general de la publicacion."
+
+
+def obtener_acciones_editor(reporte: dict[str, object]) -> list[str]:
+    """Traduce top_mejorar a exactamente 3 acciones simples de edicion sin tecnicismos."""
+    top_mejorar: list[dict[str, object]] = list(reporte.get("top_mejorar", []))  # type: ignore[arg-type]
+    acciones: list[str] = []
+    for item in top_mejorar:
+        accion = _traducir_item_editor(item)
+        if accion not in acciones:
+            acciones.append(accion)
+        if len(acciones) >= 3:
+            break
+
+    for extra in _ACCIONES_RELLENO_EDITOR:
+        if len(acciones) >= 3:
+            break
+        if extra not in acciones:
+            acciones.append(extra)
+
+    return acciones[:3]
+
 
 def _peticion_json(url: str, cuerpo: dict | None, timeout: float) -> dict:
     datos = json.dumps(cuerpo).encode("utf-8") if cuerpo is not None else None
@@ -52,43 +123,116 @@ def verificar_estado_ollama(
     }
 
 
+ESQUEMA_RESPUESTA_OLLAMA: dict[str, object] = {
+    "type": "object",
+    "properties": {
+        "recomendacion_1": {"type": "string"},
+        "recomendacion_2": {"type": "string"},
+        "recomendacion_3": {"type": "string"},
+    },
+    "required": ["recomendacion_1", "recomendacion_2", "recomendacion_3"],
+    "additionalProperties": False,
+}
+
+_PALABRAS_CAMBIO_MUSICA = ("cancion", "canción", "musica", "música")
+
+
+def _formatear_canciones_referencia(reporte: dict[str, object]) -> list[str]:
+    canciones = reporte.get("canciones_recomendadas")
+    if not isinstance(canciones, list):
+        return []
+
+    referencias: list[str] = []
+    for pista in canciones:
+        if not isinstance(pista, dict):
+            continue
+        artista = str(pista.get("artista", "")).strip()
+        cancion = str(pista.get("cancion", "")).strip()
+        if artista and cancion:
+            referencias.append(f"{artista} - {cancion}")
+        if len(referencias) >= 3:
+            break
+    return referencias
+
+
 def construir_prompt_asesor(reporte: dict[str, object]) -> tuple[str, str]:
-    """Genera prompts cerrados para obtener exactamente 3 acciones sin inventar metricas."""
-    resumen_compacto = {
+    """Genera el prompt de sistema y el JSON de entrada con los 3 ajustes prioritarios."""
+    acciones_editor = obtener_acciones_editor(reporte)
+    resumen_compacto: dict[str, object] = {
         "plataforma": reporte.get("plataforma", "youtube"),
-        "score_global": reporte.get("score_global", 0.0),
-        "nivel_visual": reporte.get("nivel_visual", "Bajo"),
-        "desglose_modalidades": reporte.get("desglose_modalidades", {}),
-        "top_favor": [
-            {"variable": f.get("variable"), "detalle": f.get("detalle")}
-            for f in reporte.get("top_favor", [])
-        ],
-        "top_mejorar": [
-            {"variable": f.get("variable"), "detalle": f.get("detalle")}
-            for f in reporte.get("top_mejorar", [])
-        ],
+        "ajuste_1": acciones_editor[0],
+        "ajuste_2": acciones_editor[1],
+        "ajuste_3": acciones_editor[2],
     }
 
+    pide_cambio_musica = any(
+        palabra in accion.lower()
+        for accion in acciones_editor
+        for palabra in _PALABRAS_CAMBIO_MUSICA
+    )
+    if pide_cambio_musica:
+        referencias = _formatear_canciones_referencia(reporte)
+        if referencias:
+            resumen_compacto["canciones_de_referencia"] = referencias
+
     prompt_sistema = (
-        "Eres un asesor tecnico de produccion audiovisual y redes sociales. "
-        "Responde exclusivamente en espanol, sin emojis y sin saludos ni despedidas. "
-        "Entrega exactamente 3 recomendaciones concretas y accionables numeradas (1., 2., 3.) "
-        "basadas unicamente en las desviaciones entregadas en el JSON. Prohibido inventar cifras."
+        "Eres un editor práctico de redes sociales que redacta consejos claros para creadores antes de publicar.\n\n"
+        "Recibirás un objeto JSON con la plataforma y exactamente tres ajustes prioritarios ya diagnosticados (`ajuste_1`, `ajuste_2` y `ajuste_3`).\n\n"
+        "Reglas de redacción:\n"
+        "1. Devuelve únicamente el JSON exigido por el esquema, completando `recomendacion_1`, `recomendacion_2` y `recomendacion_3` en el mismo orden exacto que `ajuste_1`, `ajuste_2` y `ajuste_3`.\n"
+        "2. Cada recomendación debe reescribir únicamente su ajuste correspondiente en 1 o 2 frases cortas, claras y directas en español natural.\n"
+        "3. Empieza cada recomendación con un verbo en imperativo que indique una acción concreta en el editor de la aplicación (volumen, recorte inicial, cambio de canción, título, primera línea, hashtags, portada u horario).\n"
+        "4. Usa lenguaje cotidiano de creador, sin palabras técnicas, sin cifras estadísticas y sin emojis.\n"
+        "5. Si el JSON incluye el campo `canciones_de_referencia`, menciona solo una de esas canciones dentro del ajuste que pide cambiar la música. Si ese campo no aparece, no menciones canciones específicas."
     )
-    prompt_usuario = (
-        "Analiza este diagnostico multimodal y redacta exactamente 3 recomendaciones antes de publicar:\n"
-        f"{json.dumps(resumen_compacto, ensure_ascii=False)}"
-    )
+    prompt_usuario = json.dumps(resumen_compacto, ensure_ascii=False)
     return prompt_sistema, prompt_usuario
+
+
+def _limpiar_accion_texto(texto: str) -> str:
+    limpio = PATRON_EMOJIS.sub("", str(texto)).strip()
+    return PATRON_NUMERACION.sub("", limpio).strip()
 
 
 def _extraer_tres_recomendaciones(texto_crudo: str) -> list[str]:
     limpio = PATRON_EMOJIS.sub("", texto_crudo).strip()
+
+    # Intenta parseo JSON estricto primero porque Ollama recibe format="json"
+    candidato_json = limpio
+    if "{" in limpio and "}" in limpio:
+        candidato_json = limpio[limpio.find("{") : limpio.rfind("}") + 1]
+    try:
+        carga = json.loads(candidato_json)
+        if isinstance(carga, dict):
+            claves = ("recomendacion_1", "recomendacion_2", "recomendacion_3")
+            if all(clave in carga for clave in claves):
+                items = [_limpiar_accion_texto(carga[clave]) for clave in claves]
+                if all(items):
+                    return items
+            if isinstance(carga.get("recomendaciones"), list):
+                items = [_limpiar_accion_texto(el) for el in carga["recomendaciones"]]
+                items = [el for el in items if el]
+                if len(items) >= 3:
+                    return items[:3]
+    except (ValueError, TypeError):
+        pass
+
     lineas = [ln.strip() for ln in limpio.splitlines() if ln.strip()]
+    frases_descartadas = (
+        "basado en",
+        "las siguientes",
+        "aqui tienes",
+        "aquí tienes",
+        "a continuacion",
+        "a continuación",
+    )
 
     recomendaciones: list[str] = []
     for linea in lineas:
-        sin_prefijo = PATRON_NUMERACION.sub("", linea).strip()
+        linea_min = linea.lower()
+        if linea.endswith(":") or any(frase in linea_min for frase in frases_descartadas):
+            continue
+        sin_prefijo = _limpiar_accion_texto(linea)
         if sin_prefijo:
             recomendaciones.append(sin_prefijo)
 
@@ -103,43 +247,7 @@ def _extraer_tres_recomendaciones(texto_crudo: str) -> list[str]:
 
 
 def _respaldo_determinista(reporte: dict[str, object]) -> list[str]:
-    top_mejorar: list[dict[str, object]] = list(reporte.get("top_mejorar", []))  # type: ignore[arg-type]
-    top_favor: list[dict[str, object]] = list(reporte.get("top_favor", []))  # type: ignore[arg-type]
-    plataforma = str(reporte.get("plataforma", "la plataforma")).capitalize()
-
-    acciones: list[str] = []
-    for item in top_mejorar[:3]:
-        etiqueta = str(item.get("etiqueta", item.get("variable", "variable")))
-        estado = str(item.get("estado", ""))
-        p25 = item.get("p25")
-        p75 = item.get("p75")
-        actual = item.get("valor_actual")
-        if estado == "por_debajo":
-            acciones.append(
-                f"Incrementa {etiqueta} (actual: {actual}) hasta ubicarte en el rango viral {p25} a {p75} para {plataforma}."
-            )
-        else:
-            acciones.append(
-                f"Reduce {etiqueta} (actual: {actual}) para acercarte al intervalo optimo {p25} a {p75} en {plataforma}."
-            )
-
-    if len(acciones) < 3 and top_favor:
-        ref = top_favor[0]
-        acciones.append(
-            f"Conserva {ref.get('etiqueta', ref.get('variable'))} en {ref.get('valor_actual')}, ya que coincide con la banda viral ({ref.get('p25')} a {ref.get('p75')})."
-        )
-
-    rellenos = [
-        f"Verifica que los primeros 50 caracteres del texto resuman el gancho principal para {plataforma}.",
-        "Ajusta la hora estimada de publicacion hacia las franjas de mayor actividad observadas en tu audiencia.",
-        "Realiza una escucha rapida de los primeros 3 segundos del audio para confirmar entrada directa sin silencio largo.",
-    ]
-    for texto_extra in rellenos:
-        if len(acciones) >= 3:
-            break
-        acciones.append(texto_extra)
-
-    return acciones[:3]
+    return obtener_acciones_editor(reporte)
 
 
 def generar_recomendaciones_asesor(
@@ -148,37 +256,42 @@ def generar_recomendaciones_asesor(
     modelo: str = settings.OLLAMA_MODEL,
     timeout_sec: float = settings.OLLAMA_TIMEOUT_SEC,
 ) -> dict[str, object]:
-    """Consulta Ollama y activa un respaldo determinista si el servidor no responde."""
+    """Consulta Ollama con JSON Schema estricto y activa respaldo determinista si falla."""
     base = host.rstrip("/")
     prompt_sistema, prompt_usuario = construir_prompt_asesor(reporte)
     cuerpo = {
         "model": modelo,
+        "format": ESQUEMA_RESPUESTA_OLLAMA,
         "messages": [
             {"role": "system", "content": prompt_sistema},
             {"role": "user", "content": prompt_usuario},
         ],
         "stream": False,
         "options": {
-            "temperature": settings.OLLAMA_TEMPERATURA,
-            "num_predict": settings.OLLAMA_MAX_TOKENS,
+            "temperature": 0.1,
+            "num_ctx": 2048,
+            "num_predict": 280,
         },
     }
 
     try:
         datos = _peticion_json(f"{base}/api/chat", cuerpo, timeout_sec)
         contenido = str(datos.get("message", {}).get("content", "")).strip()
-        acciones = _extraer_tres_recomendaciones(contenido)
-        if len(acciones) == 3:
-            return {
-                "exito": True,
-                "origen": "ollama",
-                "ollama_disponible": True,
-                "modelo": modelo,
-                "recomendaciones": acciones,
-                "aviso": "",
-            }
-        motivo = "La respuesta de Ollama no contuvo exactamente 3 recomendaciones."
-    except (urllib.error.HTTPError, urllib.error.URLError, socket.timeout, TimeoutError, json.JSONDecodeError, OSError) as err:
+        carga = json.loads(contenido)
+        claves = ("recomendacion_1", "recomendacion_2", "recomendacion_3")
+        if isinstance(carga, dict) and all(clave in carga for clave in claves):
+            acciones = [_limpiar_accion_texto(carga[clave]) for clave in claves]
+            if all(acciones):
+                return {
+                    "exito": True,
+                    "origen": "ollama",
+                    "ollama_disponible": True,
+                    "modelo": modelo,
+                    "recomendaciones": acciones,
+                    "aviso": "",
+                }
+        motivo = "La respuesta de Ollama no cumplio el esquema de 3 recomendaciones."
+    except (urllib.error.HTTPError, urllib.error.URLError, socket.timeout, TimeoutError, json.JSONDecodeError, TypeError, ValueError, OSError) as err:
         motivo = f"Servidor Ollama fuera de linea o sin respuesta ({err})."
 
     return {
