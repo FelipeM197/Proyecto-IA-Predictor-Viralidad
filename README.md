@@ -184,6 +184,35 @@ Cada dominio persiste su vectorizador y escalador ajustados unicamente en `train
 * Escaladores Z-Score: `modelos_guardados/escalador_texto_tiktok.joblib`, `modelos_guardados/escalador_texto_instagram.joblib`, `modelos_guardados/escalador_texto_youtube.joblib` y `modelos_guardados/escalador_texto_multired.joblib`.
 * Reporte de auditoria: `modelos_guardados/reporte_limpieza_texto_nlp.json`.
 
+### Pipeline Paralelo de Imagenes y Computer Vision (`src/preprocesamiento/limpieza_imagenes_10_secciones.py`)
+
+El modulo `src/preprocesamiento/limpieza_imagenes_10_secciones.py` aplica las 10 secciones de limpieza estadistica sobre las `36` caracteristicas visuales crudas extraidas por `src/ingesta/extractor_features_imagenes.py` (`geometria`, `iluminacion RGB/HSV`, `nitidez Laplaciano`, `bordes Canny`, `entropia de Shannon`, `contraste centro-borde`, `simetria horizontal`, `rostros Haar Cascade` e `histograma HSV` de `16` bins).
+
+Tras anular imposibilidades fisicas y atipicos de Tukey (`1.5 * IQR`) antes de imputar por mediana, el pipeline particiona en `70/15/15`, ajusta `PCA(n_components=8)` sobre los `16` bins `hist_hsv_*` exclusivamente en `train`, descarta variables constantes (como la resolucion fija `120x90` de miniaturas de YouTube), poda colinealidad (`|r| >= 0.95`), escala con `StandardScaler` en `train` y balancea con `Undersampling + SMOTE` y `SMOTER`.
+
+#### 12 Datasets CSV de Imagenes (`*_imagenes_*.csv`) en `datos/procesados/`
+
+| Dominio | Archivo en `datos/procesados/` | Filas | Columnas y Distribucion |
+| :--- | :--- | :---: | :--- |
+| **TikTok (Imagenes)** | `tiktok_imagenes_limpio.csv` | `5,193` | `39` cols (`3,635` train / `779` val / `779` test). |
+| **TikTok (Imagenes)** | `tiktok_imagenes_balanceado_clasificacion.csv` | `3,108` | `31` cols; `train` balanceado (`1,036` muestras por clase `0`, `1`, `2`). |
+| **TikTok (Imagenes)** | `tiktok_imagenes_balanceado_regresion.csv` | `3,270` | `31` cols; `train` continuo balanceado con `SMOTER`. |
+| **Instagram (Imagenes)** | `instagram_imagenes_limpio.csv` | `7,000` | `40` cols (`4,900` train / `1,050` val / `1,050` test; incluye `follower_count_log`). |
+| **Instagram (Imagenes)** | `instagram_imagenes_balanceado_clasificacion.csv` | `4,176` | `32` cols; `train` balanceado (`1,392` muestras por clase `0`, `1`, `2`). |
+| **Instagram (Imagenes)** | `instagram_imagenes_balanceado_regresion.csv` | `4,410` | `32` cols; `train` continuo balanceado con `SMOTER`. |
+| **YouTube (Imagenes)** | `youtube_imagenes_limpio.csv` | `10,500` | `36` cols (`7,350` train / `1,575` val / `1,575` test; excluye geometria constante). |
+| **YouTube (Imagenes)** | `youtube_imagenes_balanceado_clasificacion.csv` | `6,276` | `28` cols; `train` balanceado (`2,092` muestras por clase `0`, `1`, `2`). |
+| **YouTube (Imagenes)** | `youtube_imagenes_balanceado_regresion.csv` | `6,615` | `28` cols; `train` continuo balanceado con `SMOTER`. |
+| **Multired 1:1:1 (Imagenes)** | `multired_imagenes_limpio.csv` | `15,000` | `42` cols (`5,000` por red; `10,500` train / `2,250` val / `2,250` test). |
+| **Multired 1:1:1 (Imagenes)** | `multired_imagenes_balanceado_clasificacion.csv` | `8,955` | `34` cols; `train` balanceado (`2,985` muestras por clase `0`, `1`, `2`). |
+| **Multired 1:1:1 (Imagenes)** | `multired_imagenes_balanceado_regresion.csv` | `9,450` | `34` cols; `train` continuo balanceado con `SMOTER`. |
+
+#### Artefactos Visuales en `modelos_guardados/`
+
+* Reductores `PCA(8)` de histogramas HSV: `modelos_guardados/pca_imagenes_tiktok.joblib`, `modelos_guardados/pca_imagenes_instagram.joblib`, `modelos_guardados/pca_imagenes_youtube.joblib` y `modelos_guardados/pca_imagenes_multired.joblib`.
+* Escaladores Z-Score: `modelos_guardados/escalador_imagenes_tiktok.joblib`, `modelos_guardados/escalador_imagenes_instagram.joblib`, `modelos_guardados/escalador_imagenes_youtube.joblib` y `modelos_guardados/escalador_imagenes_multired.joblib`.
+* Reporte de auditoria: `modelos_guardados/reporte_limpieza_imagenes_cv.json`.
+
 ---
 
 ## 5. Parametrizacion Centralizada e Infraestructura
@@ -197,6 +226,7 @@ Ningun modulo del proyecto contiene rutas fijas ni hiperparametros escritos en l
 | [`config/settings.py`](file:///c:/Users/usuario/Desktop/EPN/Semestres/QuintoSemestre/IA/Proyecto_IA/config/settings.py) | Configuracion | Centraliza rutas (`pathlib.Path`), constantes STFT, umbrales (`MIN_VIEWS`, `FACTOR_IQR`), proporciones `70/15/15` y grillas de modelos. |
 | [`src/preprocesamiento/limpieza_integral_10_secciones.py`](file:///c:/Users/usuario/Desktop/EPN/Semestres/QuintoSemestre/IA/Proyecto_IA/src/preprocesamiento/limpieza_integral_10_secciones.py) | Preprocesamiento | Implementa las 10 secciones de limpieza, mitigacion de los 5 sesgos y exportacion de los CSVs procesados y los 4 escaladores. |
 | [`src/preprocesamiento/limpieza_texto_10_secciones.py`](src/preprocesamiento/limpieza_texto_10_secciones.py) | Preprocesamiento NLP | Extrae rasgos lexicos previos a la limpieza simbolica, ajusta `TF-IDF + TruncatedSVD(15)` y `StandardScaler` en `train`, poda colinealidad y exporta los 12 CSVs de texto y artefactos `.joblib`. |
+| [`src/preprocesamiento/limpieza_imagenes_10_secciones.py`](src/preprocesamiento/limpieza_imagenes_10_secciones.py) | Preprocesamiento CV | Aplica reglas fisicas visuales e IQR, ajusta `PCA(8)` de histogramas HSV y `StandardScaler` en `train`, y exporta los 12 CSVs de imagenes y 8 artefactos `.joblib`. |
 | [`src/modelos/evaluador_metricas.py`](file:///c:/Users/usuario/Desktop/EPN/Semestres/QuintoSemestre/IA/Proyecto_IA/src/modelos/evaluador_metricas.py) | Entrenamiento | Entrena `RidgeCV`, `ElasticNetCV`, `RandomForestRegressor`, `XGBRegressor` y `MLPRegressor` evaluando `MAE`, `RMSE` y `R2`. |
 | [`src/modelos/explicabilidad_shap.py`](file:///c:/Users/usuario/Desktop/EPN/Semestres/QuintoSemestre/IA/Proyecto_IA/src/modelos/explicabilidad_shap.py) | Explicabilidad | Calcula valores de Shapley con `shap.TreeExplainer` y exporta cuantiles fisicos en `umbrales_virales.json`. |
 
@@ -236,6 +266,11 @@ Ejecuta estos comandos desde la raiz del repositorio en Windows PowerShell utili
 .\.venv\Scripts\python.exe -m src.preprocesamiento.limpieza_texto_10_secciones
 ```
 
+* **Ejecucion del pipeline paralelo de imagenes y Computer Vision (genera los 12 CSVs `*_imagenes_*.csv`, modelos PCA, escaladores y reporte JSON):**
+```powershell
+.\.venv\Scripts\python.exe -m src.preprocesamiento.limpieza_imagenes_10_secciones
+```
+
 * **Entrenamiento y evaluacion comparativa de modelos:**
 ```powershell
 .\.venv\Scripts\python.exe -m src.modelos.evaluador_metricas
@@ -254,6 +289,11 @@ Ejecuta estos comandos desde la raiz del repositorio en Windows PowerShell utili
 * **Verificacion conjunta de contratos NLP y tabulares de las 10 secciones:**
 ```powershell
 .\.venv\Scripts\python.exe -m pytest tests/test_limpieza_texto_10_secciones.py tests/test_limpieza_integral_10_secciones.py -q --tb=short --no-header
+```
+
+* **Verificacion de contratos de imagenes de las 10 secciones (12 CSVs, 8 artefactos `.joblib`, PCA, Z-Score y balanceo):**
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests/test_limpieza_imagenes_10_secciones.py -q --tb=short --no-header
 ```
 
 * **Ejecucion completa de la suite de pruebas del proyecto:**
@@ -285,6 +325,12 @@ Cada cuaderno Jupyter es autocontenido (22 celdas intercaladas con documentacion
 | **Instagram Texto NLP** | [`02_limpieza_texto_10_secciones_instagram.ipynb`](notebooks/documentacion_limpieza/texto/02_limpieza_texto_10_secciones_instagram.ipynb) | `35,088` |
 | **YouTube Texto NLP** | [`03_limpieza_texto_10_secciones_youtube.ipynb`](notebooks/documentacion_limpieza/texto/03_limpieza_texto_10_secciones_youtube.ipynb) | `61,945` |
 | **Multired Texto NLP (1:1:1)** | [`04_limpieza_texto_10_secciones_multired.ipynb`](notebooks/documentacion_limpieza/texto/04_limpieza_texto_10_secciones_multired.ipynb) | `30,000` |
+
+### Cuaderno Consolidado de Imagenes ([`limpieza_imagenes_10_secciones.py`](src/preprocesamiento/limpieza_imagenes_10_secciones.py))
+
+| Dominio | Cuaderno Autocontenido (`.ipynb`) | Filas Limpias |
+| :--- | :--- | :---: |
+| **Imagenes Multiplataforma (TikTok, Instagram, YouTube y Multired 1:1:1)** | [`04_limpieza_y_extraccion_imagenes_multiplataforma.ipynb`](notebooks/04_limpieza_y_extraccion_imagenes_multiplataforma.ipynb) | `5,193` / `7,000` / `10,500` / `15,000` |
 
 Verificacion documental y de contratos en terminal:
 

@@ -1,0 +1,137 @@
+{
+  "fecha_referencia": "2026-11-01",
+  "umbral_correlacion": 0.95,
+  "componentes_pca_hsv": 8,
+  "por_red": {
+    "TIKTOK": {
+      "filas_brutas": 5200,
+      "filas_post_filtros": 5193,
+      "outliers_anulados_iqr": 4272,
+      "colineales_eliminadas": [],
+      "particiones_70_15_15": {
+        "train": 3635,
+        "val": 779,
+        "test": 779
+      },
+      "ruta_pca": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/pca_imagenes_tiktok.joblib",
+      "ruta_escalador": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/escalador_imagenes_tiktok.joblib",
+      "filas_limpias": 5193,
+      "columnas_finales": 39,
+      "distribucion_train_clf_antes": {
+        "0": 1210,
+        "1": 1219,
+        "2": 1206
+      },
+      "distribucion_train_clf_despues": {
+        "0": 1036,
+        "1": 1036,
+        "2": 1036
+      },
+      "filas_train_clf_balanceado": 3108,
+      "filas_train_reg_smoter": 3270,
+      "rutas": [
+        "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/datos/procesados/tiktok_imagenes_limpio.csv",
+        "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/datos/procesados/tiktok_imagenes_balanceado_clasificacion.csv",
+        "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/datos/procesados/tiktok_imagenes_balanceado_regresion.csv"
+      ]
+    },
+    "INSTAGRAM": {
+      "filas_brutas": 7000,
+      "filas_post_filtros": 7000,
+      "outliers_anulados_iqr": 3446,
+      "colineales_eliminadas": [],
+      "particiones_70_15_15": {
+        "train": 4900,
+        "val": 1050,
+        "test": 1050
+      },
+      "ruta_pca": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/pca_imagenes_instagram.joblib",
+      "ruta_escalador": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/escalador_imagenes_instagram.joblib",
+      "filas_limpias": 7000,
+      "columnas_finales": 40,
+      "distribucion_train_clf_antes": {
+        "0": 1638,
+        "1": 1635,
+        "2": 1627
+      },
+      "distribucion_train_clf_despues": {
+        "0": 1392,
+        "1": 1392,
+        "2": 1392
+      },
+      "filas_train_clf_balanceado": 4176,
+      "filas_train_reg_smoter": 4410,
+      "rutas": [
+        "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/datos/procesados/instagram_imagenes_limpio.csv",
+        "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/datos/procesados/instagram_imagenes_balanceado_clasificacion.csv",
+        "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/datos/procesados/instagram_imagenes_balanceado_regresion.csv"
+      ]
+    },
+    "YOUTUBE": {
+      "filas_brutas": 10500,
+      "filas_post_filtros": 10500,
+      "outliers_anulados_iqr": 4550,
+      "colineales_eliminadas": [],
+      "particiones_70_15_15": {
+        "train": 7350,
+        "val": 1575,
+        "test": 1575
+      },
+      "ruta_pca": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/pca_imagenes_youtube.joblib",
+      "ruta_escalador": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/escalador_imagenes_youtube.joblib",
+      "filas_limpias": 10500,
+      "columnas_finales": 36,
+      "distribucion_train_clf_antes": {
+        "0": 2462,
+        "1": 2434,
+        "2": 2454
+      },
+      "distribucion_train_clf_despues": {
+        "0": 2092,
+        "1": 2092,
+        "2": 2092
+      },
+      "filas_train_clf_balanceado": 6276,
+      "filas_train_reg_smoter": 6615,
+      "rutas": [
+        "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/datos/procesados/youtube_imagenes_limpio.csv",
+        "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/datos/procesados/youtube_imagenes_balanceado_clasificacion.csv",
+        "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/datos/procesados/youtube_imagenes_balanceado_regresion.csv"
+      ]
+    }
+  },
+  "multired_imagenes": {
+    "conteo_por_plataforma_1_1_1": {
+      "TIKTOK": 5000,
+      "INSTAGRAM": 5000,
+      "YOUTUBE": 5000
+    },
+    "colineales_eliminadas": [],
+    "particiones_70_15_15": {
+      "train": 10500,
+      "val": 2250,
+      "test": 2250
+    },
+    "ruta_pca": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/pca_imagenes_multired.joblib",
+    "ruta_escalador": "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/modelos_guardados/escalador_imagenes_multired.joblib",
+    "filas_limpias": 15000,
+    "columnas_finales": 42,
+    "distribucion_train_clf_antes": {
+      "0": 3512,
+      "1": 3493,
+      "2": 3495
+    },
+    "distribucion_train_clf_despues": {
+      "0": 2985,
+      "1": 2985,
+      "2": 2985
+    },
+    "filas_train_clf_balanceado": 8955,
+    "filas_train_reg_smoter": 9450,
+    "rutas": [
+      "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/datos/procesados/multired_imagenes_limpio.csv",
+      "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/datos/procesados/multired_imagenes_balanceado_clasificacion.csv",
+      "/home/zfernandez/Documents/5toSemestre/InteligenciaArtificial/Proyecto/datos/procesados/multired_imagenes_balanceado_regresion.csv"
+    ]
+  }
+}
