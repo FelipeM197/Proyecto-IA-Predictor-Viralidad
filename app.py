@@ -15,6 +15,7 @@ import streamlit as st
 from config import settings
 from src.inferencia.asesor_ollama import (
     generar_ejemplo_descripcion,
+    generar_prompt_imagen,
     generar_recomendaciones_asesor,
     verificar_estado_ollama,
 )
@@ -290,9 +291,14 @@ def main() -> None:
         if origen_audio == "Descargar desde enlace (yt-dlp)" and st.session_state.get("audio_url_titulo"):
             reporte["titulo_pista"] = str(st.session_state["audio_url_titulo"]).strip()
         asesoria = generar_recomendaciones_asesor(reporte)
+        recomendaciones_lista = list(asesoria.get("recomendaciones", []))  # type: ignore[arg-type]
         ejemplo_copy = generar_ejemplo_descripcion(
             reporte,
-            list(asesoria.get("recomendaciones", [])),  # type: ignore[arg-type]
+            recomendaciones_lista,
+        )
+        prompt_portada = generar_prompt_imagen(
+            reporte,
+            recomendaciones_lista,
         )
 
     st.divider()
@@ -303,8 +309,10 @@ def main() -> None:
     score_global = float(reporte["score_global"])
     nivel_visual = str(reporte["nivel_visual"])
     desglose: dict[str, dict[str, float]] = reporte["desglose_modalidades"]  # type: ignore[assignment]
+    coherencia = reporte.get("coherencia_multimodal")
+    tiene_coherencia = isinstance(coherencia, dict)
 
-    cols_resumen = st.columns(2 + len(desglose))
+    cols_resumen = st.columns(2 + len(desglose) + (1 if tiene_coherencia else 0))
     cols_resumen[0].metric("Score Global (0-100)", f"{score_global:.1f}")
     cols_resumen[1].metric("Nivel de Potencial", nivel_visual)
     for idx, (modalidad, info) in enumerate(desglose.items(), start=2):
@@ -312,6 +320,18 @@ def main() -> None:
             label=modalidad.capitalize(),
             value=f"{info['score']:.1f} / 100",
         )
+    if tiene_coherencia:
+        coh_val = float(coherencia.get("coherencia_global", 0.0) or 0.0)
+        cols_resumen[-1].metric("Coherencia Multimodal", f"{coh_val:.1f} %")
+        desc_visual = str(coherencia.get("descripcion_imagen") or "").strip()
+        if desc_visual:
+            cols_resumen[-1].caption(f"Contenido visual detectado: {desc_visual}")
+        if bool(coherencia.get("alerta_coherencia")) or coh_val < 50.0:
+            motivo_coh = str(
+                coherencia.get("motivo_alerta")
+                or "Las modalidades presentan baja coherencia entre si."
+            )
+            st.warning(f"Alerta de coherencia ({coh_val:.1f} %): {motivo_coh}")
 
     st.progress(min(max(int(round(score_global)), 0), 100))
 
@@ -329,6 +349,14 @@ def main() -> None:
         st.code(str(ejemplo_copy.get("titulo_o_gancho", "")), language=None)
         st.caption("Descripcion lista para publicar")
         st.code(str(ejemplo_copy.get("descripcion_optimizada", "")), language=None)
+
+    if prompt_portada.get("exito"):
+        st.subheader("Prompt optimizado para editar o generar la portada")
+        if prompt_portada.get("aviso"):
+            st.caption(f"Guia visual local ({prompt_portada['modelo']}).")
+        st.write(str(prompt_portada.get("instruccion_edicion_es", "")))
+        st.caption("Prompt en ingles listo para copiar (Flux / Midjourney / Gemini Imagen)")
+        st.code(str(prompt_portada.get("prompt_imagen_en", "")), language=None)
 
     canciones_recomendadas: list[dict[str, object]] = list(
         reporte.get("canciones_recomendadas", [])  # type: ignore[arg-type]

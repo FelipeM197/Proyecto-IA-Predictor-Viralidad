@@ -1,0 +1,354 @@
+"""Evaluacion de coherencia multimodal entre imagen, texto y audio."""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path
+import re
+
+import numpy as np
+from PIL import Image
+import torch
+
+PALABRAS_GENERO: dict[str, tuple[str, ...]] = {
+    "acustico_folk": ("acustico", "acoustic", "folk", "guitarra", "cantautor"),
+    "electronica_dance": ("electronica", "electronic", "dance", "edm", "house", "techno", "dj"),
+    "hip_hop_rap": ("hip hop", "hip-hop", "rap", "trap", "freestyle", "beat"),
+    "indie_alternativo": ("indie", "alternativo", "alternative"),
+    "jazz_clasica": ("jazz", "clasica", "classical", "piano", "instrumental", "orquesta"),
+    "latino_reggaeton": ("latino", "reggaeton", "salsa", "bachata", "urbano"),
+    "metal_punk": ("metal", "punk", "heavy", "hardcore"),
+    "pop": ("pop", "hit", "lanzamiento", "single"),
+    "r_and_b_soul": ("r&b", "rnb", "soul", "groove"),
+    "rock": ("rock", "banda", "guitarra", "bateria", "concierto"),
+    "otros": (),
+}
+
+MODELO_CLIP_TEXTO = "clip-ViT-B-32-multilingual-v1"
+MODELO_CLIP_IMAGEN = "clip-ViT-B-32"
+MODELO_CLAP = "laion/clap-htsat-unfused"
+
+
+def _abrir_imagen_pil(imagen: str | Path | bytes | Image.Image) -> Image.Image:
+    if isinstance(imagen, Image.Image):
+        return imagen.convert("RGB")
+    if isinstance(imagen, (str, Path)):
+        with Image.open(imagen) as img:
+            return img.convert("RGB")
+    if isinstance(imagen, (bytes, bytearray)):
+        with Image.open(io.BytesIO(imagen)) as img:
+            return img.convert("RGB")
+    raise TypeError("Tipo de imagen no soportado para evaluar coherencia.")
+
+
+def _normalizar_similitud_clip(similitud: float) -> float:
+    normalizada = (float(similitud) - 0.14) / 0.18
+    return float(np.clip(normalizada, 0.0, 1.0))
+
+
+def _energia_sentimiento_texto(texto: str, metricas_texto: dict[str, float] | None) -> tuple[float, float]:
+    if metricas_texto:
+        polaridad = float(metricas_texto.get("puntaje_sentimiento_lexico", 0.0) or 0.0)
+        exclamaciones = float(metricas_texto.get("num_signos_exclamacion", 0.0) or 0.0)
+        mayusculas = float(metricas_texto.get("ratio_mayusculas", 0.0) or 0.0)
+    else:
+        polaridad = 0.0
+        exclamaciones = float(texto.count("!"))
+        letras = [c for c in texto if c.isalpha()]
+        mayusculas = sum(1 for c in letras if c.isupper()) / max(len(letras), 1)
+
+    valencia_texto = float(np.clip(0.5 + 0.35 * np.tanh(polaridad), 0.0, 1.0))
+    energia_texto = float(np.clip(0.35 + 0.15 * min(exclamaciones, 3.0) + 0.6 * mayusculas, 0.0, 1.0))
+    return energia_texto, valencia_texto
+
+
+def _energia_temperatura_imagen(
+    imagen_pil: Image.Image | None,
+    metricas_imagen: dict[str, float] | None,
+) -> tuple[float, float]:
+    if metricas_imagen:
+        brillo_std = float(metricas_imagen.get("brillo_std", 40.0) or 40.0)
+        saturacion = float(metricas_imagen.get("saturacion_media", 90.0) or 90.0)
+        contraste_cb = float(metricas_imagen.get("contraste_centro_borde", 15.0) or 15.0)
+        energia_visual = float(np.clip(0.5 * (brillo_std / 75.0) + 0.3 * (saturacion / 180.0) + 0.2 * (contraste_cb / 40.0), 0.0, 1.0))
+    elif imagen_pil is not None:
+        arr = np.asarray(imagen_pil.resize((64, 64)), dtype=np.float32)
+        gris = arr.mean(axis=2)
+        energia_visual = float(np.clip(gris.std() / 70.0, 0.0, 1.0))
+    else:
+        energia_visual = 0.5
+
+    if imagen_pil is not None:
+        arr = np.asarray(imagen_pil.resize((64, 64)), dtype=np.float32)
+        canal_r = float(arr[:, :, 0].mean())
+        canal_b = float(arr[:, :, 2].mean())
+        temperatura = float(np.clip(0.5 + (canal_r - canal_b) / 160.0, 0.0, 1.0))
+    else:
+        brillo = float((metricas_imagen or {}).get("brillo_medio", 128.0) or 128.0)
+        temperatura = float(np.clip(brillo / 255.0, 0.0, 1.0))
+
+    return energia_visual, temperatura
+
+
+class EvaluadorCoherenciaMultimodal:
+    """Evalua coherencia semantica y de energia entre imagen, texto y audio."""
+
+    def __init__(self) -> None:
+        self.dispositivo = "cuda" if torch.cuda.is_available() else "cpu"
+        self._clip_texto = None
+        self._clip_imagen = None
+        self._clip_intentado = False
+        self._clap_modelo = None
+        self._clap_procesador = None
+        self._clap_intentado = False
+
+    def _cargar_clip(self) -> tuple[object | None, object | None]:
+        if self._clip_intentado:
+            return self._clip_texto, self._clip_imagen
+        self._clip_intentado = True
+        try:
+            from sentence_transformers import SentenceTransformer
+
+            self._clip_texto = SentenceTransformer(MODELO_CLIP_TEXTO, device=self.dispositivo)
+            self._clip_imagen = SentenceTransformer(MODELO_CLIP_IMAGEN, device=self.dispositivo)
+        except Exception:
+            self._clip_texto = None
+            self._clip_imagen = None
+        return self._clip_texto, self._clip_imagen
+
+    def _cargar_clap(self) -> tuple[object | None, object | None]:
+        if self._clap_intentado:
+            return self._clap_modelo, self._clap_procesador
+        self._clap_intentado = True
+        try:
+            from transformers import ClapModel, ClapProcessor
+
+            # Prioriza cache local para evitar descargas pesadas inesperadas en tiempo de inferencia
+            self._clap_procesador = ClapProcessor.from_pretrained(MODELO_CLAP, local_files_only=True)
+            self._clap_modelo = ClapModel.from_pretrained(MODELO_CLAP, local_files_only=True)
+            self._clap_modelo.eval()
+        except Exception:
+            self._clap_modelo = None
+            self._clap_procesador = None
+        return self._clap_modelo, self._clap_procesador
+
+    def _similitud_imagen_texto(
+        self,
+        imagen_pil: Image.Image,
+        texto: str,
+        metricas_imagen: dict[str, float] | None,
+        descripcion_imagen: str | None = None,
+    ) -> float:
+        clip_texto, clip_imagen = self._cargar_clip()
+        if clip_texto is not None and clip_imagen is not None:
+            try:
+                with torch.inference_mode():
+                    emb_txt = clip_texto.encode(
+                        [texto[:512]],
+                        normalize_embeddings=True,
+                        convert_to_numpy=True,
+                        show_progress_bar=False,
+                    )[0]
+                    emb_img = clip_imagen.encode(
+                        [imagen_pil],
+                        normalize_embeddings=True,
+                        convert_to_numpy=True,
+                        show_progress_bar=False,
+                    )[0]
+                coseno_img = float(np.dot(emb_txt, emb_img))
+                score_img = _normalizar_similitud_clip(coseno_img)
+
+                desc = descripcion_imagen.strip() if isinstance(descripcion_imagen, str) else ""
+                if desc:
+                    with torch.inference_mode():
+                        emb_desc = clip_texto.encode(
+                            [desc[:512]],
+                            normalize_embeddings=True,
+                            convert_to_numpy=True,
+                            show_progress_bar=False,
+                        )[0]
+                    coseno_desc = float(np.dot(emb_txt, emb_desc))
+                    score_desc = float(np.clip((coseno_desc - 0.25) / 0.45, 0.0, 1.0))
+                    return min(score_img, score_desc)
+                return score_img
+            except Exception:
+                pass
+
+        # Respaldo determinista si CLIP no esta disponible offline
+        arr = np.asarray(imagen_pil.resize((64, 64)), dtype=np.float32)
+        desv_color = float(arr.std())
+        if metricas_imagen:
+            desv_color = max(desv_color, float(metricas_imagen.get("brillo_std", 0.0) or 0.0))
+
+        # Una imagen completamente lisa o vacia no es coherente con un texto especifico
+        if desv_color < 6.0 and len(texto.split()) >= 3:
+            return 0.25
+        return float(np.clip(0.45 + 0.30 * min(desv_color / 65.0, 1.0), 0.0, 1.0))
+
+    def _similitud_audio_texto(
+        self,
+        texto: str,
+        genero_musical: str,
+        metricas_audio: dict[str, float] | None,
+        metricas_texto: dict[str, float] | None,
+        waveform_audio: np.ndarray | None = None,
+        sr_audio: int = 22050,
+    ) -> float:
+        if waveform_audio is not None:
+            clap_modelo, clap_proc = self._cargar_clap()
+            if clap_modelo is not None and clap_proc is not None:
+                try:
+                    inputs = clap_proc(
+                        text=[texto[:256]],
+                        audios=waveform_audio,
+                        sampling_rate=sr_audio,
+                        return_tensors="pt",
+                        padding=True,
+                    )
+                    with torch.inference_mode():
+                        salida = clap_modelo(**inputs)
+                        emb_a = salida.audio_embeds[0]
+                        emb_t = salida.text_embeds[0]
+                        cos = float(torch.nn.functional.cosine_similarity(emb_a, emb_t, dim=0).item())
+                    return float(np.clip((cos + 0.1) / 0.6, 0.0, 1.0))
+                except Exception:
+                    pass
+
+        texto_lower = texto.lower()
+        tokens = set(re.findall(r"[a-z0-9_]+", texto_lower))
+        palabras_gen = PALABRAS_GENERO.get(genero_musical, ())
+        coincide_genero = any(p in texto_lower or p in tokens for p in palabras_gen)
+        bono_genero = 0.22 if coincide_genero else 0.0
+
+        energia_audio = float((metricas_audio or {}).get("energy", 0.5) or 0.5)
+        valencia_audio = float((metricas_audio or {}).get("valence", 0.5) or 0.5)
+        energia_texto, valencia_texto = _energia_sentimiento_texto(texto, metricas_texto)
+
+        dist = 0.6 * abs(energia_audio - energia_texto) + 0.4 * abs(valencia_audio - valencia_texto)
+        base = float(np.clip(0.82 - 0.75 * dist + bono_genero, 0.0, 1.0))
+        return base
+
+    def _similitud_audio_imagen(
+        self,
+        imagen_pil: Image.Image | None,
+        metricas_audio: dict[str, float] | None,
+        metricas_imagen: dict[str, float] | None,
+    ) -> float:
+        energia_audio = float((metricas_audio or {}).get("energy", 0.5) or 0.5)
+        valencia_audio = float((metricas_audio or {}).get("valence", 0.5) or 0.5)
+        energia_visual, temperatura_visual = _energia_temperatura_imagen(imagen_pil, metricas_imagen)
+
+        dist = 0.6 * abs(energia_audio - energia_visual) + 0.4 * abs(valencia_audio - temperatura_visual)
+        return float(np.clip(0.90 - 0.85 * dist, 0.0, 1.0))
+
+    def evaluar_coherencia(
+        self,
+        imagen: str | Path | bytes | Image.Image | None = None,
+        texto: str | None = None,
+        metricas_audio: dict[str, float] | None = None,
+        metricas_imagen: dict[str, float] | None = None,
+        metricas_texto: dict[str, float] | None = None,
+        genero_musical: str = "otros",
+        waveform_audio: np.ndarray | None = None,
+        descripcion_imagen: str | None = None,
+    ) -> dict[str, object]:
+        """Calcula puntajes de coherencia [0, 1] por par activo y score global [0, 100]."""
+        texto_limpio = texto.strip() if isinstance(texto, str) and texto.strip() else None
+        desc_limpia = (
+            descripcion_imagen.strip()
+            if isinstance(descripcion_imagen, str) and descripcion_imagen.strip()
+            else ""
+        )
+        tiene_audio = metricas_audio is not None or waveform_audio is not None
+        imagen_pil = _abrir_imagen_pil(imagen) if imagen is not None else None
+        tiene_imagen = imagen_pil is not None or metricas_imagen is not None
+
+        pares: dict[str, float | None] = {
+            "imagen_texto": None,
+            "audio_texto": None,
+            "audio_imagen": None,
+        }
+
+        if tiene_imagen and texto_limpio is not None and imagen_pil is not None:
+            pares["imagen_texto"] = round(
+                self._similitud_imagen_texto(
+                    imagen_pil,
+                    texto_limpio,
+                    metricas_imagen,
+                    descripcion_imagen=desc_limpia or None,
+                ),
+                4,
+            )
+
+        if tiene_audio and texto_limpio is not None:
+            pares["audio_texto"] = round(
+                self._similitud_audio_texto(
+                    texto=texto_limpio,
+                    genero_musical=genero_musical,
+                    metricas_audio=metricas_audio,
+                    metricas_texto=metricas_texto,
+                    waveform_audio=waveform_audio,
+                ),
+                4,
+            )
+
+        if tiene_audio and tiene_imagen:
+            pares["audio_imagen"] = round(
+                self._similitud_audio_imagen(
+                    imagen_pil=imagen_pil,
+                    metricas_audio=metricas_audio,
+                    metricas_imagen=metricas_imagen,
+                ),
+                4,
+            )
+
+        activos = {k: v for k, v in pares.items() if v is not None}
+        if not activos:
+            resultado_vacio: dict[str, object] = {
+                "coherencia_global": 100.0,
+                "pares": pares,
+                "alerta_coherencia": False,
+                "motivo_alerta": "",
+            }
+            if desc_limpia:
+                resultado_vacio["descripcion_imagen"] = desc_limpia
+            return resultado_vacio
+
+        coherencia_global = round(
+            100.0 * float(np.clip(0.65 * min(activos.values()) + 0.35 * (sum(activos.values()) / len(activos)), 0.0, 1.0)),
+            1,
+        )
+        alerta = bool(coherencia_global < 50.0 or any(v < 0.45 for v in activos.values()))
+
+        motivo = ""
+        if alerta:
+            if pares["imagen_texto"] is not None and pares["imagen_texto"] < 0.45:
+                motivo = "Imagen vs Texto: la imagen no muestra lo que describe tu texto."
+            else:
+                peor_par = min(activos, key=lambda k: activos[k])
+                mensajes = {
+                    "imagen_texto": "Imagen vs Texto: la imagen no muestra lo que describe tu texto.",
+                    "audio_texto": "Audio vs Texto: el estilo o energia del audio no coincide con el tema del texto.",
+                    "audio_imagen": "Audio vs Imagen: la energia del audio no acompana el tono visual de la portada.",
+                }
+                motivo = mensajes.get(peor_par, "Las modalidades de la publicacion no estan alineadas entre si.")
+
+        resultado: dict[str, object] = {
+            "coherencia_global": coherencia_global,
+            "pares": pares,
+            "alerta_coherencia": alerta,
+            "motivo_alerta": motivo,
+        }
+        if desc_limpia:
+            resultado["descripcion_imagen"] = desc_limpia
+        return resultado
+
+
+_INSTANCIA_EVALUADOR: EvaluadorCoherenciaMultimodal | None = None
+
+
+def obtener_evaluador_coherencia() -> EvaluadorCoherenciaMultimodal:
+    global _INSTANCIA_EVALUADOR
+    if _INSTANCIA_EVALUADOR is None:
+        _INSTANCIA_EVALUADOR = EvaluadorCoherenciaMultimodal()
+    return _INSTANCIA_EVALUADOR

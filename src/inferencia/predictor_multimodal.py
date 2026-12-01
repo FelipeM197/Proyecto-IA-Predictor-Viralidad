@@ -13,6 +13,8 @@ import pandas as pd
 import torch
 
 from config import settings
+from src.inferencia.asesor_ollama import describir_imagen_ollama
+from src.inferencia.coherencia_multimodal import obtener_evaluador_coherencia
 from src.inferencia.puente_audio_librosa import GENEROS_CONTRATO, extraer_caracteristicas_audio
 from src.inferencia.puente_imagenes_cv import (
     modelos_imagen_disponibles,
@@ -329,6 +331,46 @@ def _repartir_cupos_mejorar(
                 if clave not in usados:
                     seleccion.append(item)
                     usados.add(clave)
+
+    return seleccion[:3]
+
+
+def _equilibrar_top_mejorar_con_coherencia(
+    top_mejorar: list[dict[str, object]],
+    registro_coherencia: dict[str, object],
+    scores_modalidades: dict[str, float],
+) -> list[dict[str, object]]:
+    """Prioriza el hallazgo de coherencia y asegura cobertura de modalidades debiles (< 70)."""
+    seleccion: list[dict[str, object]] = [registro_coherencia]
+    usados: set[tuple[str, str]] = {("coherencia", "coherencia_multimodal")}
+
+    debiles = sorted(
+        [m for m, s in scores_modalidades.items() if float(s) < 70.0],
+        key=lambda m: float(scores_modalidades.get(m, 50.0)),
+    )
+    for mod in debiles:
+        if len(seleccion) >= 3:
+            break
+        candidato = next(
+            (
+                item
+                for item in top_mejorar
+                if item.get("modalidad") == mod
+                and (str(item.get("modalidad", "")), str(item.get("variable", ""))) not in usados
+            ),
+            None,
+        )
+        if candidato is not None:
+            seleccion.append(candidato)
+            usados.add((str(candidato.get("modalidad", "")), str(candidato.get("variable", ""))))
+
+    for item in top_mejorar:
+        if len(seleccion) >= 3:
+            break
+        clave = (str(item.get("modalidad", "")), str(item.get("variable", "")))
+        if clave not in usados:
+            seleccion.append(item)
+            usados.add(clave)
 
     return seleccion[:3]
 
@@ -701,6 +743,9 @@ class MotorInferenciaMultimodal:
         valores_explicabilidad: list[tuple[str, str, dict[str, float]]] = []
         metricas_audio: dict[str, float] = {}
         metricas_imagen: dict[str, float] = {}
+        crudo_audio: dict[str, float] | None = None
+        crudo_texto: dict[str, float] | None = None
+        crudo_img: dict[str, float] | None = None
         aviso_imagen: str | None = None
 
         if audio is not None:
@@ -751,6 +796,36 @@ class MotorInferenciaMultimodal:
                     )
 
         fusion = fusionar_probabilidades_tardia(modalidades_fusion)
+
+        coherencia_multimodal: dict[str, object] | None = None
+        if len(modalidades_fusion) >= 2:
+            descripcion_imagen = ""
+            if imagen is not None:
+                bytes_img: bytes | None = None
+                if isinstance(imagen, (bytes, bytearray)):
+                    bytes_img = bytes(imagen)
+                elif isinstance(imagen, (str, Path)) and Path(imagen).is_file():
+                    bytes_img = Path(imagen).read_bytes()
+                if bytes_img:
+                    descripcion_imagen = describir_imagen_ollama(bytes_img)
+
+            coherencia_multimodal = obtener_evaluador_coherencia().evaluar_coherencia(
+                imagen=imagen,
+                texto=texto_valido,
+                metricas_audio=crudo_audio,
+                metricas_imagen=crudo_img,
+                metricas_texto=crudo_texto,
+                genero_musical=genero_musical,
+                descripcion_imagen=descripcion_imagen or None,
+            )
+            if coherencia_multimodal.get("alerta_coherencia"):
+                coh_global = float(coherencia_multimodal["coherencia_global"])  # type: ignore[arg-type]
+                factor = float(np.clip(0.85 + 0.10 * (coh_global / 50.0), 0.85, 0.95))
+                prob_ajustada = float(np.clip(float(fusion["probabilidad_global"]) * factor, 0.0, 1.0))  # type: ignore[arg-type]
+                fusion["probabilidad_global"] = round(prob_ajustada, 6)
+                fusion["score_global"] = round(100.0 * prob_ajustada, 1)
+                fusion["nivel_visual"] = clasificar_nivel(float(fusion["score_global"]))
+
         desglose: dict[str, dict[str, float]] = fusion["desglose"]  # type: ignore[assignment]
         scores_modalidades = {
             mod: float(info["score"]) for mod, info in desglose.items()
@@ -794,6 +869,43 @@ class MotorInferenciaMultimodal:
                 ]
                 top_mejorar = top_mejorar[:3]
 
+        if (
+            len(modalidades_fusion) >= 2
+            and coherencia_multimodal is not None
+            and coherencia_multimodal.get("alerta_coherencia")
+        ):
+            coh_val = float(coherencia_multimodal["coherencia_global"])  # type: ignore[arg-type]
+            desc_img = str(coherencia_multimodal.get("descripcion_imagen") or "").strip()
+            pares_coh = coherencia_multimodal.get("pares")
+            score_img_txt = pares_coh.get("imagen_texto") if isinstance(pares_coh, dict) else None
+            if (
+                desc_img
+                and texto_valido
+                and score_img_txt is not None
+                and float(score_img_txt) < 0.45
+            ):
+                detalle_coh = f"La imagen muestra '{desc_img}' y no coincide con '{texto_valido[:60]}'"
+            else:
+                detalle_coh = str(coherencia_multimodal.get("motivo_alerta") or "")
+
+            registro_coherencia: dict[str, object] = {
+                "variable": "coherencia_multimodal",
+                "etiqueta": "Coherencia entre portada, texto y musica",
+                "modalidad": "coherencia",
+                "valor_actual": coh_val,
+                "p25": 50.0,
+                "p50": 65.0,
+                "p75": 85.0,
+                "estado": "por_debajo",
+                "desviacion_relativa": round(max(0.0, (50.0 - coh_val) / 50.0), 4),
+                "detalle": detalle_coh,
+            }
+            top_mejorar = _equilibrar_top_mejorar_con_coherencia(
+                top_mejorar=top_mejorar,
+                registro_coherencia=registro_coherencia,
+                scores_modalidades=scores_modalidades,
+            )
+
         canciones_recomendadas: list[dict[str, object]] = []
         if audio is not None:
             tempo_detectado = float(metricas_audio.get("tempo_bpm", 120.0) or 120.0)
@@ -816,6 +928,7 @@ class MotorInferenciaMultimodal:
             "top_favor": top_favor,
             "top_mejorar": top_mejorar,
             "canciones_recomendadas": canciones_recomendadas,
+            "coherencia_multimodal": coherencia_multimodal,
         }
         if texto_valido is not None:
             reporte["texto_usuario"] = texto_valido[:250]

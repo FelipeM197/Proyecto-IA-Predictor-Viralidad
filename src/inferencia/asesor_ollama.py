@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 import socket
@@ -75,6 +76,10 @@ def _traducir_item_editor(item: dict[str, object]) -> str:
             return "Reduce los hashtags a solo 2 o 4 etiquetas relevantes."
         return "Agrega 2 o 3 hashtags especificos del tema."
 
+    if variable == "coherencia_multimodal":
+        detalle = str(item.get("detalle", "")).strip()
+        return detalle or "Alinea la portada con el tema principal del texto y el estilo de la musica."
+
     if estado == "por_encima" and variable in _TRADUCCION_VISUAL_POR_ENCIMA:
         return _TRADUCCION_VISUAL_POR_ENCIMA[variable]
 
@@ -87,10 +92,27 @@ def _traducir_item_editor(item: dict[str, object]) -> str:
 
 def obtener_acciones_editor(reporte: dict[str, object]) -> list[str]:
     """Traduce top_mejorar a exactamente 3 acciones simples de edicion sin tecnicismos."""
+    coherencia = reporte.get("coherencia_multimodal")
+    desc_imagen = ""
+    alerta_coh = False
+    if isinstance(coherencia, dict):
+        alerta_coh = bool(coherencia.get("alerta_coherencia", False))
+        desc_imagen = str(coherencia.get("descripcion_imagen") or "").strip()
+
     top_mejorar: list[dict[str, object]] = list(reporte.get("top_mejorar", []))  # type: ignore[arg-type]
     acciones: list[str] = []
     for item in top_mejorar:
-        accion = _traducir_item_editor(item)
+        if (
+            str(item.get("variable", "")).strip() == "coherencia_multimodal"
+            and alerta_coh
+            and desc_imagen
+        ):
+            accion = (
+                f"La portada muestra '{desc_imagen}', lo cual no coincide con tu "
+                "publicacion: cambiala por una imagen real del tema o producto."
+            )
+        else:
+            accion = _traducir_item_editor(item)
         if accion not in acciones:
             acciones.append(accion)
         if len(acciones) >= 3:
@@ -114,6 +136,50 @@ def _peticion_json(url: str, cuerpo: dict | None, timeout: float) -> dict:
     )
     with urllib.request.urlopen(solicitud, timeout=timeout) as respuesta:
         return json.loads(respuesta.read().decode("utf-8"))
+
+
+def describir_imagen_ollama(
+    imagen_bytes: bytes,
+    modelo_vision: str = "moondream",
+    host: str = settings.OLLAMA_HOST,
+) -> str:
+    """Describe brevemente el objeto o escena real de la imagen usando Ollama Vision."""
+    if not imagen_bytes:
+        return ""
+
+    img_b64 = base64.b64encode(imagen_bytes).decode("ascii")
+    base = host.rstrip("/")
+    cuerpo = {
+        "model": modelo_vision,
+        "messages": [
+            {
+                "role": "user",
+                "content": (
+                    "Describe en una sola frase corta en espanol que objeto, persona o "
+                    "documento aparece exactamente en esta imagen (sin inventar detalles)."
+                ),
+                "images": [img_b64],
+            }
+        ],
+        "stream": False,
+        "keep_alive": 0,
+        "options": {"temperature": 0.1, "num_predict": 80},
+    }
+    try:
+        datos = _peticion_json(f"{base}/api/chat", cuerpo, timeout=15)
+        contenido = str(datos.get("message", {}).get("content", "")).strip()
+        return PATRON_EMOJIS.sub("", contenido).strip()
+    except (
+        urllib.error.HTTPError,
+        urllib.error.URLError,
+        socket.timeout,
+        TimeoutError,
+        json.JSONDecodeError,
+        TypeError,
+        ValueError,
+        OSError,
+    ):
+        return ""
 
 
 def verificar_estado_ollama(
@@ -518,4 +584,193 @@ def generar_ejemplo_descripcion(
         "titulo_o_gancho": titulo_respaldo,
         "descripcion_optimizada": descripcion_respaldo,
         "aviso": f"Ollama no disponible; se genero una plantilla base de respaldo. {motivo}",
+    }
+
+
+ESQUEMA_PROMPT_IMAGEN_OLLAMA: dict[str, object] = {
+    "type": "object",
+    "properties": {
+        "prompt_imagen_en": {"type": "string"},
+        "instruccion_edicion_es": {"type": "string"},
+    },
+    "required": ["prompt_imagen_en", "instruccion_edicion_es"],
+    "additionalProperties": False,
+}
+
+_RELACION_ASPECTO_PLATAFORMA = {
+    "youtube": "16:9 widescreen YouTube thumbnail",
+    "tiktok": "9:16 vertical TikTok cover",
+    "instagram": "4:5 or 1:1 Instagram post cover",
+}
+
+
+def _extraer_mejoras_visuales(
+    reporte: dict[str, object],
+    coherencia: dict[str, object] | None,
+) -> dict[str, object]:
+    metricas_vis = reporte.get("metricas_visuales_imagen")
+    metricas = metricas_vis if isinstance(metricas_vis, dict) else {}
+    mejoras: dict[str, object] = {
+        "alerta_coherencia": bool((coherencia or {}).get("alerta_coherencia", False)),
+    }
+    for clave in ("brillo_medio", "nitidez_laplaciano", "contraste_centro_borde"):
+        if clave in metricas:
+            mejoras[clave] = metricas[clave]
+
+    for item in list(reporte.get("top_mejorar", [])):  # type: ignore[arg-type]
+        if isinstance(item, dict) and item.get("modalidad") == "imagen":
+            var = str(item.get("variable", ""))
+            if var and var not in mejoras:
+                mejoras[var] = item.get("valor_actual")
+    return mejoras
+
+
+def _respaldo_prompt_imagen(
+    plataforma: str,
+    borrador: str,
+    genero: str,
+    mejoras_visuales: dict[str, object],
+    datos_obligatorios: list[str],
+) -> tuple[str, str]:
+    formato = _RELACION_ASPECTO_PLATAFORMA.get(plataforma, "16:9 high-impact cover")
+    tema_corto = borrador.splitlines()[0].strip()[:120] if borrador else "main subject of the publication"
+    alerta_coh = bool(mejoras_visuales.get("alerta_coherencia", False))
+
+    partes_es = []
+    if alerta_coh:
+        partes_es.append(
+            f"Reemplaza o edita la portada para mostrar directamente el tema del borrador ({tema_corto})"
+        )
+    else:
+        partes_es.append(
+            f"Refuerza el encuadre principal de la portada alrededor del tema ({tema_corto})"
+        )
+
+    if genero and genero != "otros":
+        partes_es.append(f"con estetica acorde al estilo {genero.replace('_', ' ')}")
+    partes_es.append("mejorando la iluminacion, la nitidez del sujeto y el contraste frente al fondo.")
+    instruccion_es = " ".join(partes_es)
+
+    texto_superpuesto = ""
+    precios_o_cifras = [d for d in datos_obligatorios if not d.startswith("#")]
+    if precios_o_cifras:
+        texto_superpuesto = f", bold high-contrast overlay text '{precios_o_cifras[0]}'"
+
+    estilo_genero = f", {genero.replace('_', ' ')} aesthetic" if genero and genero != "otros" else ""
+    prompt_en = (
+        f"Professional {formato} featuring {tema_corto}{estilo_genero}, "
+        "dramatic studio lighting, sharp focus on main subject, clean uncluttered background, "
+        f"high center-to-border contrast, vibrant balanced colors{texto_superpuesto}, photorealistic, 8k."
+    )
+    return prompt_en, instruccion_es
+
+
+def generar_prompt_imagen(
+    reporte: dict[str, object],
+    recomendaciones: list[str],
+    host: str = settings.OLLAMA_HOST,
+    modelo: str = settings.OLLAMA_MODEL,
+    timeout_sec: float = settings.OLLAMA_TIMEOUT_SEC,
+) -> dict[str, object]:
+    """Genera instrucciones en espanol y un prompt profesional en ingles para editar o crear la portada."""
+    del recomendaciones
+    modalidades = list(reporte.get("modalidades_activas", []))  # type: ignore[arg-type]
+    borrador = str(reporte.get("texto_usuario") or "").strip()
+    titulo_pista = str(reporte.get("titulo_pista") or "").strip()
+    base_texto = borrador or titulo_pista
+    tiene_imagen = "imagen" in modalidades or bool(reporte.get("metricas_visuales_imagen"))
+
+    if not tiene_imagen and not base_texto:
+        return {
+            "exito": False,
+            "origen": "omitido",
+            "ollama_disponible": False,
+            "modelo": modelo,
+            "prompt_imagen_en": "",
+            "instruccion_edicion_es": "",
+            "aviso": "",
+        }
+
+    plataforma = str(reporte.get("plataforma", "youtube")).strip().lower()
+    genero = str(reporte.get("genero_musical") or "").strip()
+    coherencia_raw = reporte.get("coherencia_multimodal")
+    coherencia = coherencia_raw if isinstance(coherencia_raw, dict) else None
+    desc_img_actual = str((coherencia or {}).get("descripcion_imagen") or "").strip()
+    mejoras_visuales = _extraer_mejoras_visuales(reporte, coherencia)
+    datos_obligatorios = _extraer_datos_obligatorios(base_texto) if base_texto else []
+
+    entrada: dict[str, object] = {
+        "plataforma": plataforma,
+        "borrador_usuario": base_texto,
+        "genero_musical": genero,
+        "coherencia_multimodal": coherencia,
+        "mejoras_visuales": mejoras_visuales,
+    }
+    if desc_img_actual:
+        entrada["descripcion_imagen_actual"] = desc_img_actual
+
+    prompt_sistema = (
+        "Eres un Director de Arte especialista en portadas virales para redes sociales.\n\n"
+        "Recibiras un JSON con `plataforma`, `borrador_usuario`, `genero_musical`, "
+        "`coherencia_multimodal`, opcionalmente `descripcion_imagen_actual`, y las mejoras "
+        "visuales detectadas (`brillo_medio`, `nitidez_laplaciano`, "
+        "`contraste_centro_borde`, `alerta_coherencia`).\n\n"
+        "Reglas obligatorias:\n"
+        "1. Devuelve unicamente el JSON del esquema (`prompt_imagen_en` e `instruccion_edicion_es`), sin texto extra ni emojis.\n"
+        "2. En `instruccion_edicion_es`: explica en 1 o 2 frases en espanol que reemplazar de la foto actual (si `descripcion_imagen_actual` esta presente) y que generar en la portada para que coincida con el tema real del usuario y corrija los problemas visuales detectados.\n"
+        "3. En `prompt_imagen_en`: redacta un prompt profesional en ingles listo para pegar en un generador de imagenes (Flux / Midjourney / Gemini Imagen), especificando el sujeto principal exacto del borrador, iluminacion, nitidez, composicion segun plataforma (16:9 YouTube, 9:16 TikTok, 1:1 o 4:5 Instagram) y texto superpuesto clave si aplica."
+    )
+
+    base = host.rstrip("/")
+    cuerpo = {
+        "model": modelo,
+        "format": ESQUEMA_PROMPT_IMAGEN_OLLAMA,
+        "messages": [
+            {"role": "system", "content": prompt_sistema},
+            {"role": "user", "content": json.dumps(entrada, ensure_ascii=False)},
+        ],
+        "stream": False,
+        "options": {
+            "temperature": 0.3,
+            "num_ctx": 2048,
+            "num_predict": 320,
+        },
+    }
+
+    try:
+        datos = _peticion_json(f"{base}/api/chat", cuerpo, timeout_sec)
+        contenido = str(datos.get("message", {}).get("content", "")).strip()
+        carga = json.loads(contenido)
+        if isinstance(carga, dict):
+            prompt_en = PATRON_EMOJIS.sub("", str(carga.get("prompt_imagen_en", ""))).strip()
+            instruccion_es = PATRON_EMOJIS.sub("", str(carga.get("instruccion_edicion_es", ""))).strip()
+            if prompt_en and instruccion_es:
+                return {
+                    "exito": True,
+                    "origen": "ollama",
+                    "ollama_disponible": True,
+                    "modelo": modelo,
+                    "prompt_imagen_en": prompt_en,
+                    "instruccion_edicion_es": instruccion_es,
+                    "aviso": "",
+                }
+        motivo = "La respuesta de Ollama no incluyo ambos campos requeridos."
+    except (urllib.error.HTTPError, urllib.error.URLError, socket.timeout, TimeoutError, json.JSONDecodeError, TypeError, ValueError, OSError) as err:
+        motivo = f"Servidor Ollama fuera de linea o sin respuesta ({err})."
+
+    prompt_respaldo, instruccion_respaldo = _respaldo_prompt_imagen(
+        plataforma=plataforma,
+        borrador=base_texto,
+        genero=genero,
+        mejoras_visuales=mejoras_visuales,
+        datos_obligatorios=datos_obligatorios,
+    )
+    return {
+        "exito": True,
+        "origen": "respaldo_determinista",
+        "ollama_disponible": False,
+        "modelo": modelo,
+        "prompt_imagen_en": prompt_respaldo,
+        "instruccion_edicion_es": instruccion_respaldo,
+        "aviso": f"Ollama no disponible; se genero una guia visual de respaldo. {motivo}",
     }

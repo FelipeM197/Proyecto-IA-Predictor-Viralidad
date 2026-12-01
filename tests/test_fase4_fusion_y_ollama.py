@@ -16,13 +16,17 @@ import yt_dlp
 
 from src.inferencia.asesor_ollama import (
     ESQUEMA_COPYWRITING_OLLAMA,
+    ESQUEMA_PROMPT_IMAGEN_OLLAMA,
     ESQUEMA_RESPUESTA_OLLAMA,
     _extraer_tres_recomendaciones,
     construir_prompt_asesor,
+    describir_imagen_ollama,
     generar_ejemplo_descripcion,
+    generar_prompt_imagen,
     generar_recomendaciones_asesor,
     verificar_estado_ollama,
 )
+from src.inferencia.coherencia_multimodal import EvaluadorCoherenciaMultimodal
 from src.inferencia.predictor_multimodal import (
     MotorInferenciaMultimodal,
     _construir_diagnostico_umbrales,
@@ -791,6 +795,146 @@ def test_generar_ejemplo_descripcion_conserva_precio_y_filtra_meta_texto(
     res_valido = generar_ejemplo_descripcion(reporte, ["Abre con un gancho directo."])
     assert res_valido["origen"] == "ollama"
     assert "$200" in f"{res_valido['titulo_o_gancho']} {res_valido['descripcion_optimizada']}"
+
+
+def test_evaluador_coherencia_multimodal_detecta_incoherencia_y_estructura(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from PIL import Image
+
+    evaluador = EvaluadorCoherenciaMultimodal()
+    # Simula entorno offline para que la prueba no dependa de descargas de HuggingFace
+    monkeypatch.setattr(evaluador, "_cargar_clip", lambda: (None, None))
+    monkeypatch.setattr(evaluador, "_cargar_clap", lambda: (None, None))
+
+    imagen_lisa = Image.new("RGB", (64, 64), color=(120, 120, 120))
+    resultado = evaluador.evaluar_coherencia(
+        imagen=imagen_lisa,
+        texto="Vendo guitarra electrica Fender Stratocaster $200 #Rock",
+        metricas_imagen={"brillo_std": 0.0, "saturacion_media": 0.0, "contraste_centro_borde": 0.0},
+    )
+
+    assert 0.0 <= float(resultado["coherencia_global"]) <= 100.0
+    assert float(resultado["coherencia_global"]) < 45.0
+    assert resultado["alerta_coherencia"] is True
+    assert str(resultado["motivo_alerta"]).strip() != ""
+    pares = resultado["pares"]
+    assert isinstance(pares, dict)
+    assert pares["imagen_texto"] is not None
+    assert pares["audio_texto"] is None
+    assert pares["audio_imagen"] is None
+
+    res_tres = evaluador.evaluar_coherencia(
+        imagen=imagen_lisa,
+        texto="Concierto de rock en vivo con guitarra electrica #Rock",
+        metricas_audio={"energy": 0.85, "valence": 0.70},
+        metricas_imagen={"brillo_std": 0.0, "saturacion_media": 0.0, "contraste_centro_borde": 0.0},
+        genero_musical="rock",
+    )
+    assert 0.0 <= float(res_tres["coherencia_global"]) <= 100.0
+    assert res_tres["pares"]["audio_texto"] is not None
+    assert res_tres["pares"]["audio_imagen"] is not None
+
+
+def test_generar_prompt_imagen_ollama_y_respaldo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class RespuestaFalsa:
+        def __init__(self, carga: dict) -> None:
+            self._datos = json.dumps(carga).encode("utf-8")
+
+        def read(self) -> bytes:
+            return self._datos
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args) -> None:
+            return None
+
+    reporte = {
+        "plataforma": "instagram",
+        "texto_usuario": "Vendo guitarra electrica $200 #Rock",
+        "genero_musical": "rock",
+        "modalidades_activas": ["audio", "texto", "imagen"],
+        "metricas_visuales_imagen": {
+            "brillo_medio": 65.0,
+            "nitidez_laplaciano": 40.0,
+            "contraste_centro_borde": 8.0,
+        },
+        "coherencia_multimodal": {
+            "coherencia_global": 28.0,
+            "alerta_coherencia": True,
+            "motivo_alerta": "Imagen vs Texto: la imagen no guarda relacion visual con el texto.",
+        },
+    }
+
+    def urlopen_prompt_valido(req, timeout=10):
+        carga_enviada = json.loads(req.data.decode("utf-8"))
+        assert carga_enviada["format"] == ESQUEMA_PROMPT_IMAGEN_OLLAMA
+        assert carga_enviada["options"]["temperature"] == 0.3
+        return RespuestaFalsa(
+            {
+                "message": {
+                    "content": json.dumps(
+                        {
+                            "prompt_imagen_en": "Electric guitar close-up in 4:5 Instagram format, dramatic rock stage lighting, bold '$200' overlay.",
+                            "instruccion_edicion_es": "Muestra la guitarra electrica en primer plano con iluminacion de escenario y el precio $200 legible.",
+                        },
+                        ensure_ascii=False,
+                    )
+                }
+            }
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen_prompt_valido)
+    res_ollama = generar_prompt_imagen(reporte, ["Mejora la portada."])
+    assert res_ollama["exito"] is True
+    assert res_ollama["origen"] == "ollama"
+    assert str(res_ollama["prompt_imagen_en"]).strip() != ""
+    assert str(res_ollama["instruccion_edicion_es"]).strip() != ""
+
+    def urlopen_error(req, timeout=10):
+        raise urllib.error.URLError("Ollama apagado")
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen_error)
+    res_respaldo = generar_prompt_imagen(reporte, ["Mejora la portada."])
+    assert res_respaldo["exito"] is True
+    assert res_respaldo["origen"] == "respaldo_determinista"
+    assert "$200" in str(res_respaldo["prompt_imagen_en"])
+    assert str(res_respaldo["instruccion_edicion_es"]).strip() != ""
+
+
+def test_coherencia_estricta_y_describir_imagen_ollama(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from PIL import Image
+
+    evaluador = EvaluadorCoherenciaMultimodal()
+    monkeypatch.setattr(evaluador, "_similitud_imagen_texto", lambda *args, **kwargs: 0.22)
+    monkeypatch.setattr(evaluador, "_similitud_audio_texto", lambda *args, **kwargs: 0.90)
+    monkeypatch.setattr(evaluador, "_similitud_audio_imagen", lambda *args, **kwargs: 0.55)
+
+    imagen_dummy = Image.new("RGB", (64, 64), color=(180, 180, 180))
+    resultado = evaluador.evaluar_coherencia(
+        imagen=imagen_dummy,
+        texto="Compra Guitarra $200",
+        metricas_audio={"energy": 0.80, "valence": 0.65},
+        descripcion_imagen="carnet estudiantil con codigo QR",
+    )
+
+    assert resultado["alerta_coherencia"] is True
+    assert float(resultado["coherencia_global"]) < 50.0
+    assert resultado["motivo_alerta"] == "Imagen vs Texto: la imagen no muestra lo que describe tu texto."
+    assert resultado["descripcion_imagen"] == "carnet estudiantil con codigo QR"
+
+    def urlopen_fallo(req, timeout=15):
+        raise urllib.error.URLError("Conexion rechazada")
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen_fallo)
+    assert describir_imagen_ollama(b"bytes_imagen_falsa") == ""
+
+
 
 
 

@@ -1,3 +1,5 @@
 [server]
 fileWatcherType = "none"
 headless = true
+enableCORS = false
+enableXsrfProtection = false
