@@ -220,17 +220,24 @@ def test_asesor_ollama_simulado_y_respaldo_determinista(monkeypatch: pytest.Monk
         assert carga_enviada.get("format") == ESQUEMA_RESPUESTA_OLLAMA
         assert carga_enviada.get("options") == {
             "temperature": 0.1,
-            "num_ctx": 2048,
-            "num_predict": 280,
+            "top_p": 0.9,
+            "repeat_penalty": 1.12,
+            "num_ctx": 4096,
+            "num_predict": 850,
         }
         return RespuestaFalsa(
             {
                 "message": {
                     "content": json.dumps(
                         {
-                            "recomendacion_1": "Agrega 2 o 3 hashtags especificos del tema.",
-                            "recomendacion_2": "Reescribe la primera linea del caption con un gancho mas directo.",
-                            "recomendacion_3": "Reprograma la publicacion para un horario de mayor actividad.",
+                            "recomendaciones": [
+                                "Agrega 2 o 3 hashtags especificos del tema.",
+                                "Reescribe la primera linea del caption con un gancho mas directo.",
+                                "Reprograma la publicacion para un horario de mayor actividad.",
+                                "Abre con un gancho visual y textual inmediato en los primeros 3 segundos.",
+                                "Usa cortes dinamicos al ritmo del audio para sostener la retencion.",
+                                "Cierra con una pregunta directa para fomentar comentarios y guardados.",
+                            ]
                         },
                         ensure_ascii=False,
                     )
@@ -245,7 +252,8 @@ def test_asesor_ollama_simulado_y_respaldo_determinista(monkeypatch: pytest.Monk
 
     _, prompt_usuario = construir_prompt_asesor(reporte_ejemplo)
     entrada_json = json.loads(prompt_usuario)
-    assert set(entrada_json.keys()) == {"plataforma", "ajuste_1", "ajuste_2", "ajuste_3"}
+    assert set(entrada_json.keys()) == {"plataforma", "horario_ya_es_optimo", "ajustes_prioritarios"}
+    assert 6 <= len(entrada_json["ajustes_prioritarios"]) <= 8
     assert "nivel_visual" not in entrada_json
     assert "top_favor" not in prompt_usuario
     assert "P25" not in prompt_usuario
@@ -263,16 +271,13 @@ def test_asesor_ollama_simulado_y_respaldo_determinista(monkeypatch: pytest.Monk
     }
     _, prompt_musica = construir_prompt_asesor(reporte_con_musica)
     entrada_musica = json.loads(prompt_musica)
-    assert entrada_musica["canciones_de_referencia"] == [
-        "Dua Lipa - Levitating",
-        "The Weeknd - Blinding Lights",
-        "Daft Punk - One More Time",
-    ]
+    assert "canciones_de_referencia" not in entrada_musica
+    assert any("Dua Lipa - Levitating" in a for a in entrada_musica["ajustes_prioritarios"])
 
     res_ok = generar_recomendaciones_asesor(reporte_ejemplo)
     assert res_ok["origen"] == "ollama"
     assert res_ok["ollama_disponible"] is True
-    assert len(res_ok["recomendaciones"]) == 3
+    assert 6 <= len(res_ok["recomendaciones"]) <= 8
 
     def urlopen_caido(req, timeout=10):
         raise urllib.error.URLError("Conexion rechazada")
@@ -285,7 +290,7 @@ def test_asesor_ollama_simulado_y_respaldo_determinista(monkeypatch: pytest.Monk
     assert res_fallback["exito"] is True
     assert res_fallback["origen"] == "respaldo_determinista"
     assert res_fallback["ollama_disponible"] is False
-    assert len(res_fallback["recomendaciones"]) == 3
+    assert 6 <= len(res_fallback["recomendaciones"]) <= 8
     assert res_fallback["aviso"] != ""
     texto_fallback = " ".join(res_fallback["recomendaciones"])
     for jerga in ("dB", "P25", "P75", "rango viral", "actual:"):
@@ -552,15 +557,25 @@ def test_generar_ejemplo_descripcion_mock_y_respaldo(monkeypatch: pytest.MonkeyP
         carga_enviada = json.loads(req.data.decode("utf-8"))
         assert carga_enviada.get("format") == ESQUEMA_COPYWRITING_OLLAMA
         assert carga_enviada.get("options") == {
-            "temperature": 0.2,
-            "num_ctx": 2048,
-            "num_predict": 320,
+            "temperature": 0.25,
+            "top_p": 0.9,
+            "repeat_penalty": 1.1,
+            "num_ctx": 4096,
+            "num_predict": 520,
         }
         usuario = json.loads(carga_enviada["messages"][1]["content"])
-        assert set(usuario.keys()) == {"plataforma", "borrador_usuario", "datos_obligatorios"}
+        assert set(usuario.keys()) == {
+            "plataforma",
+            "borrador_usuario",
+            "datos_obligatorios",
+            "genero_musical",
+            "guia_plataforma",
+            "enfoque_editorial",
+        }
         assert usuario["plataforma"] == "instagram"
         assert usuario["borrador_usuario"] == "Tutorial rapido de cafe filtrado en casa"
         assert usuario["datos_obligatorios"] == []
+        assert len(usuario["enfoque_editorial"]) == 2
         return RespuestaCopyFalsa(
             {
                 "message": {
@@ -744,7 +759,14 @@ def test_generar_ejemplo_descripcion_conserva_precio_y_filtra_meta_texto(
     def urlopen_meta_texto(req, timeout=10):
         carga_enviada = json.loads(req.data.decode("utf-8"))
         usuario = json.loads(carga_enviada["messages"][1]["content"])
-        assert set(usuario.keys()) == {"plataforma", "borrador_usuario", "datos_obligatorios"}
+        assert set(usuario.keys()) == {
+            "plataforma",
+            "borrador_usuario",
+            "datos_obligatorios",
+            "genero_musical",
+            "guia_plataforma",
+            "enfoque_editorial",
+        }
         assert "$200" in usuario["datos_obligatorios"]
         assert "#Rock" in usuario["datos_obligatorios"]
         return RespuestaFalsa(
@@ -782,7 +804,7 @@ def test_generar_ejemplo_descripcion_conserva_precio_y_filtra_meta_texto(
                             "titulo_o_gancho": "Llévate esta guitarra por $200 hoy mismo",
                             "descripcion_optimizada": (
                                 "Si buscas sonido potente, esta guitarra es para ti por $200. "
-                                "Escríbeme por mensaje directo. #Rock #Guitarras"
+                                "Escríbeme por mensaje directo. #Rock #Guitarras #MusicaRock"
                             ),
                         },
                         ensure_ascii=False,
@@ -872,7 +894,11 @@ def test_generar_prompt_imagen_ollama_y_respaldo(
     def urlopen_prompt_valido(req, timeout=10):
         carga_enviada = json.loads(req.data.decode("utf-8"))
         assert carga_enviada["format"] == ESQUEMA_PROMPT_IMAGEN_OLLAMA
-        assert carga_enviada["options"]["temperature"] == 0.3
+        assert carga_enviada["options"]["temperature"] == 0.25
+        entrada_img = json.loads(carga_enviada["messages"][1]["content"])
+        assert entrada_img["formato_obligatorio"] == "4:5 vertical Instagram post"
+        assert "coherencia_multimodal" not in entrada_img
+        assert "brillo_medio" not in entrada_img
         return RespuestaFalsa(
             {
                 "message": {
@@ -927,6 +953,29 @@ def test_coherencia_estricta_y_describir_imagen_ollama(
     assert float(resultado["coherencia_global"]) < 50.0
     assert resultado["motivo_alerta"] == "Imagen vs Texto: la imagen no muestra lo que describe tu texto."
     assert resultado["descripcion_imagen"] == "carnet estudiantil con codigo QR"
+
+    class _RespuestaJsonSimulada:
+        def __init__(self, carga: dict[str, object]) -> None:
+            self._datos = json.dumps(carga).encode("utf-8")
+
+        def read(self) -> bytes:
+            return self._datos
+
+        def __enter__(self) -> "_RespuestaJsonSimulada":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+    def urlopen_vision_ok(req, timeout=35):
+        assert req.full_url.endswith("/api/generate")
+        cuerpo = json.loads(req.data.decode("utf-8"))
+        assert "prompt" in cuerpo
+        assert "images" in cuerpo
+        return _RespuestaJsonSimulada({"response": "A red guitar on a stand."})
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen_vision_ok)
+    assert describir_imagen_ollama(b"bytes_imagen_falsa") == "A red guitar on a stand."
 
     def urlopen_fallo(req, timeout=15):
         raise urllib.error.URLError("Conexion rechazada")
@@ -1051,8 +1100,197 @@ def test_sugerencia_cambio_genero_dinamico() -> None:
     _, prompt_usuario = construir_prompt_asesor(reporte_simulado)
     carga = json.loads(prompt_usuario)
     assert carga["cambio_genero_recomendado"]["genero_sugerido"] == sug["genero_sugerido"]
-    assert "canciones_de_referencia" in carga
-    assert len(carga["canciones_de_referencia"]) == 3
+    assert "canciones_de_referencia" not in carga
+    primera_ref = f"{canciones[0]['artista']} - {canciones[0]['cancion']}"
+    assert any(primera_ref in a for a in carga["ajustes_prioritarios"])
+
+
+def test_energia_temperatura_imagen_escala_normalizada() -> None:
+    from src.inferencia.coherencia_multimodal import _energia_temperatura_imagen
+
+    energia_visual, temperatura = _energia_temperatura_imagen(
+        imagen_pil=None,
+        metricas_imagen={
+            "brillo_std": 0.28,
+            "saturacion_media": 0.35,
+            "contraste_centro_borde": 0.15,
+            "brillo_medio": 0.55,
+        },
+    )
+    assert energia_visual > 0.40
+    assert temperatura == pytest.approx(0.55, abs=1e-4)
+
+
+def test_volumen_critico_entra_en_top_mejorar_con_audio_alto() -> None:
+    umbrales = {
+        "audio_canciones": {
+            "loudness": {"p25": -10.0, "p50": -7.0, "p75": -4.0},
+            "tempo": {"p25": 110.0, "p50": 125.0, "p75": 140.0},
+        }
+    }
+    _, top_mejorar = _construir_diagnostico_umbrales(
+        valores_crudos=[
+            ("audio", "audio_canciones", {"loudness": -25.0, "tempo": 80.0}),
+        ],
+        umbrales_por_dataset=umbrales,
+        scores_modalidades={"audio": 75.0},
+    )
+    variables = [str(item["variable"]) for item in top_mejorar]
+    assert "loudness" in variables
+    assert "tempo" not in variables
+
+
+def test_intro_debil_audio_se_detecta_con_score_audio_alto(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sr = 22050
+    t_inicio = np.linspace(0.0, 3.0, int(sr * 3.0), endpoint=False)
+    t_cuerpo = np.linspace(0.0, 5.0, int(sr * 5.0), endpoint=False)
+    intro_suave = 0.02 * np.sin(2.0 * np.pi * 440.0 * t_inicio).astype(np.float32)
+    cuerpo_fuerte = 0.50 * np.sin(2.0 * np.pi * 440.0 * t_cuerpo).astype(np.float32)
+    onda = np.concatenate([intro_suave, cuerpo_fuerte])
+    pcm = np.clip(onda * 32767.0, -32767.0, 32767.0).astype("<i2")
+
+    ruta_wav = tmp_path / "intro_suave.wav"
+    with wave.open(str(ruta_wav), "wb") as archivo:
+        archivo.setnchannels(1)
+        archivo.setsampwidth(2)
+        archivo.setframerate(sr)
+        archivo.writeframes(pcm.tobytes())
+
+    ext = extraer_caracteristicas_audio(ruta_wav, genero_musical="pop")
+    assert float(ext["metricas_fisicas"]["ratio_energia_inicio"]) < 0.45
+
+    motor = obtener_motor()
+    monkeypatch.setattr(motor, "_predecir_ensamble", lambda *_args, **_kwargs: 0.82)
+    reporte = motor.predecir(plataforma="tiktok", audio=ruta_wav, genero_musical="pop")
+    assert float(reporte["desglose_modalidades"]["audio"]["score"]) >= 70.0
+    variables_mejorar = [str(item["variable"]) for item in reporte["top_mejorar"]]
+    assert "intro_debil_audio" in variables_mejorar
+    assert variables_mejorar[0] == "intro_debil_audio"
+
+
+def test_excluye_num_digitos_y_horario_optimo_en_acciones_editor() -> None:
+    from src.inferencia.asesor_ollama import obtener_acciones_editor
+
+    umbrales = {
+        "texto_youtube": {
+            "num_digitos": {"p25": 0.0, "p50": 0.0, "p75": 0.0},
+            "num_palabras": {"p25": 20.0, "p50": 35.0, "p75": 60.0},
+        },
+        "imagen_youtube": {
+            "brillo_std": {"p25": 0.22, "p50": 0.26, "p75": 0.30},
+        },
+    }
+    _, top_mejorar = _construir_diagnostico_umbrales(
+        valores_crudos=[
+            ("texto", "texto_youtube", {"num_digitos": 3.0, "num_palabras": 5.0}),
+            ("imagen", "imagen_youtube", {"brillo_std": 0.10}),
+        ],
+        umbrales_por_dataset=umbrales,
+    )
+    variables = [str(item["variable"]) for item in top_mejorar]
+    assert "num_digitos" not in variables
+
+    reporte = {
+        "plataforma": "youtube",
+        "top_mejorar": top_mejorar,
+        "diagnostico_horario": {
+            "es_optima": True,
+            "hora_actual": 18,
+            "rango_optimo": [14, 21],
+            "mediana_hora": 18,
+            "mensaje_corto": "Horario optimo.",
+        },
+    }
+    acciones = obtener_acciones_editor(reporte)
+    assert 6 <= len(acciones) <= 8
+    for accion in acciones:
+        texto = accion.lower()
+        assert "horario" not in texto
+        assert "programa la publicacion" not in texto
+        assert "curva en s" not in texto
+
+
+def test_ajuste_musica_incrusta_cancion_sin_fuga_en_prompt() -> None:
+    from src.inferencia.asesor_ollama import (
+        TRADUCCION_ACCIONES_EDITOR,
+        construir_prompt_asesor,
+        obtener_acciones_editor,
+    )
+
+    reporte = {
+        "plataforma": "instagram",
+        "top_mejorar": [{"variable": "tempo", "estado": "por_debajo"}],
+        "canciones_recomendadas": [
+            {"artista": "Luciano, Aitch, BIA", "cancion": "Bamba"},
+        ],
+        "coherencia_multimodal": {
+            "alerta_coherencia": False,
+            "descripcion_imagen": "foto",
+        },
+    }
+    acciones = obtener_acciones_editor(reporte)
+    assert any("Luciano, Aitch, BIA - Bamba" in accion for accion in acciones)
+
+    _, prompt_usuario = construir_prompt_asesor(reporte)
+    carga = json.loads(prompt_usuario)
+    assert "canciones_de_referencia" not in carga
+    assert "descripcion_imagen_actual" not in carga
+    assert "mascara de enfoque" not in TRADUCCION_ACCIONES_EDITOR["nitidez_laplaciano"].lower()
+
+
+def test_preparar_cuerpo_chat_think_qwen3() -> None:
+    from src.inferencia.asesor_ollama import _preparar_cuerpo_chat
+
+    cuerpo_qwen = _preparar_cuerpo_chat(
+        modelo="qwen3.5:4b",
+        esquema={"type": "object"},
+        mensajes=[{"role": "user", "content": "hola"}],
+        temperatura=0.1,
+        num_predict=100,
+    )
+    assert cuerpo_qwen.get("think") is False
+
+    cuerpo_llama = _preparar_cuerpo_chat(
+        modelo="llama3.2:3b",
+        esquema={"type": "object"},
+        mensajes=[{"role": "user", "content": "hola"}],
+        temperatura=0.1,
+        num_predict=100,
+    )
+    assert "think" not in cuerpo_llama
+
+
+def test_normalizar_genero_funk_carioca_no_r_and_b() -> None:
+    from src.inferencia.predictor_multimodal import _normalizar_genero_catalogo
+
+    assert _normalizar_genero_catalogo("funk carioca") != "r_and_b_soul"
+
+
+def test_extraer_caracteristicas_audio_modo_auto(tmp_path: Path) -> None:
+    from src.inferencia.puente_audio_librosa import GENEROS_CONTRATO
+
+    sr = 22050
+    t = np.linspace(0.0, 2.0, sr * 2, endpoint=False)
+    onda = 0.25 * np.sin(2.0 * np.pi * 220.0 * t).astype(np.float32)
+    pcm = np.clip(onda * 32767.0, -32767.0, 32767.0).astype("<i2")
+
+    ruta_wav = tmp_path / "prueba_auto.wav"
+    with wave.open(str(ruta_wav), "wb") as archivo:
+        archivo.setnchannels(1)
+        archivo.setsampwidth(2)
+        archivo.setframerate(sr)
+        archivo.writeframes(pcm.tobytes())
+
+    ext = extraer_caracteristicas_audio(ruta_wav, genero_musical="auto")
+    assert ext["genero_normalizado"] in GENEROS_CONTRATO
+
+
+
+
+
 
 
 

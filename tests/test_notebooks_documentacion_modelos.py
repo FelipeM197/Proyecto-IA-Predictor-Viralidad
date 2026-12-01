@@ -1,4 +1,4 @@
-"""Pruebas de integridad documental, ejecucion y estilo para los 4 notebooks de modelos."""
+"""Pruebas de integridad documental, ejecucion y estilo para los 6 notebooks de modelos."""
 
 import json
 import re
@@ -14,6 +14,7 @@ NOTEBOOKS_MODELOS = [
     "03_modelo_tiktok_texto.ipynb",
     "04_modelo_instagram_texto.ipynb",
     "05_modelo_imagenes_cv.ipynb",
+    "06_modelo_detector_genero_audio.ipynb",
 ]
 
 PALABRAS_PROHIBIDAS_IA = [
@@ -92,7 +93,7 @@ def _texto_completo_notebook(ruta_nb: Path) -> str:
     return "\n".join(partes)
 
 
-def test_existencia_cinco_notebooks_y_cero_markdown_externos():
+def test_existencia_seis_notebooks_y_cero_markdown_externos():
     assert DIR_DOCS_MODELOS.is_dir(), "Falta carpeta notebooks/documentacion_modelos/"
 
     archivos_md = list(DIR_DOCS_MODELOS.rglob("*.md"))
@@ -137,6 +138,21 @@ def test_estructura_18_celdas_y_ejecucion_sin_errores():
 def test_separacion_explicita_preentrenados_vs_pytorch_propio_y_boosting():
     for ruta_nb in _rutas_notebooks_esperados():
         txt_nb = _normalizar(_texto_completo_notebook(ruta_nb))
+        if ruta_nb.name == "06_modelo_detector_genero_audio.ipynb":
+            assert "lgbmclassifier" in txt_nb, (
+                f"Falta LGBMClassifier en {ruta_nb.name}"
+            )
+            assert "columnas_acusticas_genero" in txt_nb and "15" in txt_nb, (
+                f"Falta referencia a las 15 variables acusticas en {ruta_nb.name}"
+            )
+            assert "duration" in txt_nb and "duracion_log" in txt_nb and "exclusion" in txt_nb, (
+                f"Falta justificacion de exclusion de duracion en {ruta_nb.name}"
+            )
+            assert "clasificador_genero_audio" in txt_nb, (
+                f"Falta artefacto clasificador_genero_audio en {ruta_nb.name}"
+            )
+            continue
+
         assert "## 2. modelos pre-entrenados y externos" in txt_nb, (
             f"Falta seccion explicita de Modelos Pre-entrenados y Externos en {ruta_nb.name}"
         )

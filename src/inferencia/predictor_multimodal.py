@@ -52,7 +52,15 @@ UNIDADES_VARIABLES = {
     "num_rostros_detectados": "rostros",
 }
 
-VARIABLES_EXCLUIDAS_MEJORAR = {"duration", "duracion_log"}
+VARIABLES_EXCLUIDAS_MEJORAR = {
+    "duration",
+    "duracion_log",
+    "num_digitos",
+    "num_menciones",
+    "longitud_media_palabra",
+    "ratio_hashtags_palabra",
+    "puntaje_sentimiento_lexico",
+}
 
 VARIABLES_PRIORITARIAS = {
     "loudness",
@@ -194,13 +202,20 @@ def _agrupar_texto_corto(
     base_gancho = por_variable.get("longitud_gancho_50") or base_desc
     assert base_desc is not None and base_gancho is not None
 
+    val_palabras = _formatear_valor("num_palabras", float(base_desc.get("valor_actual", 0.0)))
+    p25_palabras = _formatear_valor("num_palabras", float(base_desc.get("p25", 0.0)))
+    p75_palabras = _formatear_valor("num_palabras", float(base_desc.get("p75", 0.0)))
+
     hallazgo_descripcion = dict(base_desc)
     hallazgo_descripcion.update(
         {
             "variable": "num_palabras",
-            "etiqueta": "Ampliar descripcion completa",
+            "etiqueta": "Ampliar cuerpo de la descripcion",
             "estado": "por_debajo",
-            "detalle": "Amplia la descripcion completa con detalles concretos (que ofreces, estado y beneficios).",
+            "detalle": (
+                f"num_palabras: {val_palabras} "
+                f"(ampliar detalles de la descripcion; rango optimo: {p25_palabras} a {p75_palabras})"
+            ),
         }
     )
 
@@ -208,9 +223,9 @@ def _agrupar_texto_corto(
     hallazgo_gancho.update(
         {
             "variable": "longitud_gancho_50",
-            "etiqueta": "Gancho inicial, CTA y hashtags",
+            "etiqueta": "Primera linea llamativa y hashtags",
             "estado": "por_debajo",
-            "detalle": "Abre con un gancho directo y cierra con un llamado a la accion y 1-3 hashtags.",
+            "detalle": "Escribe una primera linea llamativa que capture atencion e incluye 1-3 hashtags relevantes.",
         }
     )
 
@@ -249,6 +264,7 @@ def _repartir_cupos_mejorar(
     modalidades_activas: list[str],
     scores_modalidades: dict[str, float] | None,
     clave_orden_mejorar,
+    max_items: int = 8,
 ) -> list[dict[str, object]]:
     if not modalidades_activas:
         return []
@@ -269,39 +285,43 @@ def _repartir_cupos_mejorar(
 
     n_mod = len(ordenadas)
     if n_mod == 1:
-        return mejorar_por_modalidad.get(ordenadas[0], [])[:3]
+        return mejorar_por_modalidad.get(ordenadas[0], [])[: min(6, max_items)]
 
     if n_mod == 2:
         m1, m2 = ordenadas
         s1 = float(scores.get(m1, 50.0))
         s2 = float(scores.get(m2, 50.0))
-        if s1 < 70.0 and s2 >= 70.0:
-            cupos = {m1: 2, m2: 1}
+        if s1 < 40.0 and s2 >= 70.0:
+            cupos = {m1: 4, m2: 3}
         else:
-            combinados = sorted(
-                mejorar_por_modalidad.get(m1, []) + mejorar_por_modalidad.get(m2, []),
-                key=clave_orden_mejorar,
-            )
-            return combinados[:3]
+            lista_1 = mejorar_por_modalidad.get(m1, [])
+            lista_2 = mejorar_por_modalidad.get(m2, [])
+            seleccion_eq: list[dict[str, object]] = []
+            usados_eq: set[tuple[str, str]] = set()
+            for idx in range(max(len(lista_1), len(lista_2))):
+                for lista_m in (lista_1, lista_2):
+                    if len(seleccion_eq) >= max_items:
+                        break
+                    if idx < len(lista_m):
+                        item = lista_m[idx]
+                        clave = (str(item.get("modalidad", "")), str(item.get("variable", "")))
+                        if clave not in usados_eq:
+                            seleccion_eq.append(item)
+                            usados_eq.add(clave)
+                if len(seleccion_eq) >= max_items:
+                    break
+            return seleccion_eq[:max_items]
     else:
         m1, m2, m3 = ordenadas[:3]
         debiles = [m for m in (m1, m2, m3) if float(scores.get(m, 50.0)) < 70.0]
-        if len(debiles) == 3:
-            cupos = {m1: 1, m2: 1, m3: 1}
-        elif len(debiles) == 2:
-            cupos = {m1: 2, m2: 1, m3: 0}
-        elif len(debiles) == 1:
-            siguiente = next(
-                (m for m in (m2, m3) if mejorar_por_modalidad.get(m)),
-                m2,
-            )
-            cupos = {m1: 2, siguiente: 1}
+        if debiles:
+            cupos = {m: (2 if m in debiles else 0) for m in (m1, m2, m3)}
         else:
             combinados = sorted(
                 sum((mejorar_por_modalidad.get(m, []) for m in ordenadas), []),
                 key=clave_orden_mejorar,
             )
-            return combinados[:3]
+            return combinados[:max_items]
 
     seleccion: list[dict[str, object]] = []
     usados: set[tuple[str, str]] = set()
@@ -315,29 +335,29 @@ def _repartir_cupos_mejorar(
                 seleccion.append(item)
                 usados.add(clave)
 
-    if len(seleccion) < 3:
+    if len(seleccion) < max_items:
         for mod in ordenadas:
             if cupos.get(mod, 0) <= 0:
                 continue
             for item in mejorar_por_modalidad.get(mod, []):
-                if len(seleccion) >= 3:
+                if len(seleccion) >= max_items:
                     break
                 clave = (str(item.get("modalidad", "")), str(item.get("variable", "")))
                 if clave not in usados:
                     seleccion.append(item)
                     usados.add(clave)
 
-    if len(seleccion) < 3:
+    if len(seleccion) < max_items:
         for mod in ordenadas:
             for item in mejorar_por_modalidad.get(mod, []):
-                if len(seleccion) >= 3:
+                if len(seleccion) >= max_items:
                     break
                 clave = (str(item.get("modalidad", "")), str(item.get("variable", "")))
                 if clave not in usados:
                     seleccion.append(item)
                     usados.add(clave)
 
-    return seleccion[:3]
+    return seleccion[:max_items]
 
 
 def _evaluar_diagnostico_horario(
@@ -373,6 +393,7 @@ def _equilibrar_top_mejorar_con_coherencia(
     top_mejorar: list[dict[str, object]],
     registro_coherencia: dict[str, object],
     scores_modalidades: dict[str, float],
+    max_items: int = 8,
 ) -> list[dict[str, object]]:
     """Prioriza el hallazgo de coherencia y asegura cobertura de modalidades debiles (< 70)."""
     seleccion: list[dict[str, object]] = [registro_coherencia]
@@ -383,7 +404,7 @@ def _equilibrar_top_mejorar_con_coherencia(
         key=lambda m: float(scores_modalidades.get(m, 50.0)),
     )
     for mod in debiles:
-        if len(seleccion) >= 3:
+        if len(seleccion) >= max_items:
             break
         candidato = next(
             (
@@ -399,20 +420,21 @@ def _equilibrar_top_mejorar_con_coherencia(
             usados.add((str(candidato.get("modalidad", "")), str(candidato.get("variable", ""))))
 
     for item in top_mejorar:
-        if len(seleccion) >= 3:
+        if len(seleccion) >= max_items:
             break
         clave = (str(item.get("modalidad", "")), str(item.get("variable", "")))
         if clave not in usados:
             seleccion.append(item)
             usados.add(clave)
 
-    return seleccion[:3]
+    return seleccion[:max_items]
 
 
 def _construir_diagnostico_umbrales(
     valores_crudos: list[tuple[str, str, dict[str, float]]],
     umbrales_por_dataset: dict[str, dict[str, dict[str, float]]],
     scores_modalidades: dict[str, float] | None = None,
+    max_items: int = 8,
 ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
     favor: list[dict[str, object]] = []
     mejorar_por_modalidad: dict[str, list[dict[str, object]]] = {
@@ -477,11 +499,23 @@ def _construir_diagnostico_umbrales(
             else:
                 if variable in VARIABLES_EXCLUIDAS_MEJORAR:
                     continue
+                # Variables con cuantiles en cero no aportan criterio de mejora salvo conteos editoriales clave
+                if (
+                    abs(p75 - p25) < 1e-9
+                    and abs(p25) < 1e-9
+                    and variable not in {"num_hashtags", "num_signos_exclamacion"}
+                ):
+                    continue
                 # Estandar YouTube (-14 LUFS): no marcar volumen como problema si supera -16.0 dB
                 if variable == "loudness" and estado == "por_debajo" and float(valor) >= -16.0:
                     continue
-                # Audio con buen potencial (>= 70) no debe sugerir cambio de cancion
-                if modalidad == "audio" and score_audio is not None and score_audio >= 70.0 and variable != "silencio_inicial_sec":
+                # Audio con buen potencial (>= 70) solo reporta fallas criticas de silencio o volumen
+                if (
+                    modalidad == "audio"
+                    and score_audio is not None
+                    and score_audio >= 70.0
+                    and variable not in {"silencio_inicial_sec", "loudness"}
+                ):
                     continue
                 if variable == "hora_publicacion" and int(round(p25)) <= int(round(float(valor))) <= int(round(p75)):
                     continue
@@ -508,8 +542,9 @@ def _construir_diagnostico_umbrales(
         modalidades_activas=modalidades_presentes,
         scores_modalidades=scores_modalidades,
         clave_orden_mejorar=clave_orden_mejorar,
+        max_items=max_items,
     )
-    return favor[:3], seleccion[:3]
+    return favor[:3], seleccion[:max_items]
 
 
 class MotorInferenciaMultimodal:
@@ -691,7 +726,9 @@ class MotorInferenciaMultimodal:
             nombre_archivo=nombre_archivo_audio,
         )
         crudo: dict[str, float] = extraccion["caracteristicas"]  # type: ignore[assignment]
-        metricas_fisicas: dict[str, float] = extraccion["metricas_fisicas"]  # type: ignore[assignment]
+        metricas_fisicas: dict[str, float] = dict(extraccion["metricas_fisicas"])  # type: ignore[arg-type]
+        metricas_fisicas["genero_normalizado"] = extraccion.get("genero_normalizado", "otros")  # type: ignore[assignment]
+        metricas_fisicas["genero_detectado_auto"] = bool(extraccion.get("genero_detectado_auto", False))  # type: ignore[assignment]
 
         fila_trans = dict(crudo)
         cols_q: list[str] = list(paquete["quantile"]["columnas"])  # type: ignore[index]
@@ -760,11 +797,12 @@ class MotorInferenciaMultimodal:
         texto: str | None = None,
         hora_publicacion: int = 18,
         audio: str | Path | bytes | None = None,
-        genero_musical: str = "otros",
+        genero_musical: str = "auto",
         nombre_archivo_audio: str | None = None,
         p_imagen: float | None = None,
         auc_imagen: float = 0.75,
         imagen: str | Path | bytes | None = None,
+        modelo_ollama: str | None = None,
     ) -> dict[str, object]:
         """Ejecuta inferencia multimodal en Fusion Tardia y devuelve explicabilidad accionable."""
         plat = str(plataforma).strip().lower()
@@ -784,15 +822,25 @@ class MotorInferenciaMultimodal:
         crudo_img: dict[str, float] | None = None
         aviso_imagen: str | None = None
 
+        genero_efectivo = str(genero_musical or "auto").strip().lower()
+        genero_detectado_auto = False
+
         if audio is not None:
             prob_audio, crudo_audio, metricas_audio = self._evaluar_audio(
                 audio=audio,
                 genero_musical=genero_musical,
                 nombre_archivo_audio=nombre_archivo_audio,
             )
+            if "genero_normalizado" in metricas_audio:
+                genero_efectivo = str(metricas_audio.pop("genero_normalizado"))
+            elif genero_efectivo == "auto":
+                genero_efectivo = "otros"
+            genero_detectado_auto = bool(metricas_audio.pop("genero_detectado_auto", False))
             modalidades_fusion["audio"] = (prob_audio, self._obtener_auc("audio_canciones"))
             ds_audio_umbrales = "tiktok_pistas" if plat == "tiktok" else "audio_canciones"
             valores_explicabilidad.append(("audio", ds_audio_umbrales, crudo_audio))
+        elif genero_efectivo == "auto":
+            genero_efectivo = "otros"
 
         if texto_valido is not None:
             ds_texto = f"{plat}_texto"
@@ -820,11 +868,12 @@ class MotorInferenciaMultimodal:
                         plataforma=plat,
                         dir_modelos=self.dir_modelos,
                     )
+                    ds_imagen_real = str(res_img.get("dataset") or ds_imagen)
                     prob_img = float(res_img["probabilidad_imagen"])  # type: ignore[arg-type]
                     crudo_img: dict[str, float] = res_img["caracteristicas"]  # type: ignore[assignment]
                     metricas_imagen = dict(res_img["variables_accionables"])  # type: ignore[arg-type]
-                    modalidades_fusion["imagen"] = (prob_img, self._obtener_auc(ds_imagen))
-                    valores_explicabilidad.append(("imagen", ds_imagen, crudo_img))
+                    modalidades_fusion["imagen"] = (prob_img, self._obtener_auc(ds_imagen_real))
+                    valores_explicabilidad.append(("imagen", ds_imagen_real, crudo_img))
                 except FileNotFoundError:
                     aviso_imagen = (
                         f"Los modelos de imagen para {plat} no estan disponibles en disco; "
@@ -843,7 +892,10 @@ class MotorInferenciaMultimodal:
                 elif isinstance(imagen, (str, Path)) and Path(imagen).is_file():
                     bytes_img = Path(imagen).read_bytes()
                 if bytes_img:
-                    descripcion_imagen = describir_imagen_ollama(bytes_img)
+                    descripcion_imagen = describir_imagen_ollama(
+                        bytes_img,
+                        modelo_principal=modelo_ollama,
+                    )
 
             coherencia_multimodal = obtener_evaluador_coherencia().evaluar_coherencia(
                 imagen=imagen,
@@ -851,7 +903,7 @@ class MotorInferenciaMultimodal:
                 metricas_audio=crudo_audio,
                 metricas_imagen=crudo_img,
                 metricas_texto=crudo_texto,
-                genero_musical=genero_musical,
+                genero_musical=genero_efectivo,
                 descripcion_imagen=descripcion_imagen or None,
             )
             if coherencia_multimodal.get("alerta_coherencia"):
@@ -881,7 +933,7 @@ class MotorInferenciaMultimodal:
 
         if diagnostico_horario["es_optima"]:
             top_mejorar = [item for item in top_mejorar if item.get("variable") != "hora_publicacion"]
-        else:
+        elif texto_valido is not None or imagen is not None:
             rango_h = list(diagnostico_horario["rango_optimo"])  # type: ignore[arg-type]
             h_min_val, h_max_val = int(rango_h[0]), int(rango_h[1])
             h_med_val = int(diagnostico_horario["mediana_hora"])  # type: ignore[arg-type]
@@ -891,6 +943,7 @@ class MotorInferenciaMultimodal:
             for item in top_mejorar:
                 if item.get("variable") == "hora_publicacion":
                     item["detalle"] = detalle_hora
+                    item["modalidad"] = "publicacion"
                     ya_en_mejorar = True
             if not ya_en_mejorar:
                 estado_h = "por_debajo" if hora_val < h_min_val else "por_encima"
@@ -899,7 +952,7 @@ class MotorInferenciaMultimodal:
                 registro_horario: dict[str, object] = {
                     "variable": "hora_publicacion",
                     "etiqueta": ETIQUETAS_VARIABLES.get("hora_publicacion", "Hora de publicacion"),
-                    "modalidad": "texto",
+                    "modalidad": "publicacion",
                     "valor_actual": float(hora_val),
                     "p25": float(h_min_val),
                     "p50": float(h_med_val),
@@ -908,42 +961,71 @@ class MotorInferenciaMultimodal:
                     "desviacion_relativa": round(float(desv_h), 4),
                     "detalle": detalle_hora,
                 }
-                if len(top_mejorar) < 3:
+                if len(top_mejorar) < 8:
                     top_mejorar.append(registro_horario)
                 else:
                     top_mejorar[-1] = registro_horario
 
+        umbral_silencio = float(getattr(settings, "UMBRAL_SILENCIO_CRITICO_SEC", 0.35))
         silencio_sec = float(metricas_audio.get("silencio_inicial_sec", 0.0) or 0.0)
-        if audio is not None and silencio_sec > 1.0:
-            registro_silencio: dict[str, object] = {
+        valor_ratio = metricas_audio.get("ratio_energia_inicio")
+        ratio_inicio = float(valor_ratio) if valor_ratio is not None else 1.0
+
+        hallazgo_inicio_audio: dict[str, object] | None = None
+        if audio is not None and silencio_sec > umbral_silencio:
+            hallazgo_inicio_audio = {
                 "variable": "silencio_inicial_sec",
                 "etiqueta": "Silencio al inicio del audio",
                 "modalidad": "audio",
                 "valor_actual": round(silencio_sec, 3),
                 "p25": 0.0,
                 "p50": 0.12,
-                "p75": 0.35,
+                "p75": umbral_silencio,
                 "estado": "por_encima",
                 "desviacion_relativa": round(silencio_sec, 4),
-                "detalle": f"silencio_inicial_sec: {silencio_sec:.2f} s (por encima del maximo recomendado: 1.0 s)",
+                "detalle": (
+                    f"silencio_inicial_sec: {silencio_sec:.2f} s "
+                    f"(por encima del maximo recomendado: {umbral_silencio:.2f} s)"
+                ),
             }
+        elif audio is not None and ratio_inicio < 0.45:
+            hallazgo_inicio_audio = {
+                "modalidad": "audio",
+                "variable": "intro_debil_audio",
+                "etiqueta": "Introduccion suave del audio",
+                "valor_actual": round(ratio_inicio, 4),
+                "p25": 0.45,
+                "p50": 0.75,
+                "p75": 1.0,
+                "estado": "por_debajo",
+                "desviacion_relativa": round(max(0.45 - ratio_inicio, 0.0), 4),
+                "detalle": f"ratio_energia_inicio: {ratio_inicio:.2f} (arranque suave frente al cuerpo de la pista)",
+            }
+
+        if hallazgo_inicio_audio is not None:
+            variable_inicio = str(hallazgo_inicio_audio["variable"])
             score_audio = scores_modalidades.get("audio")
             score_texto = scores_modalidades.get("texto")
             score_imagen = scores_modalidades.get("imagen")
             imagen_debil = score_imagen is not None and score_imagen < 70.0
             if score_texto is not None and score_audio is not None and score_texto < 40.0 and score_audio >= 70.0:
-                if imagen_debil:
-                    items_texto = [item for item in top_mejorar if item.get("modalidad") == "texto"][:1]
-                    items_imagen = [item for item in top_mejorar if item.get("modalidad") == "imagen"][:1]
-                    top_mejorar = ([registro_silencio] + items_texto + items_imagen)[:3]
-                else:
-                    items_texto = [item for item in top_mejorar if item.get("modalidad") == "texto"][:2]
-                    top_mejorar = ([registro_silencio] + items_texto)[:3]
-            else:
-                top_mejorar = [registro_silencio] + [
-                    item for item in top_mejorar if item.get("variable") != "silencio_inicial_sec"
+                resto_inicio = [
+                    item
+                    for item in top_mejorar
+                    if item.get("variable") != variable_inicio
                 ]
-                top_mejorar = top_mejorar[:3]
+                if imagen_debil:
+                    items_texto = [item for item in resto_inicio if item.get("modalidad") == "texto"][:4]
+                    items_imagen = [item for item in resto_inicio if item.get("modalidad") == "imagen"][:3]
+                    top_mejorar = ([hallazgo_inicio_audio] + items_texto + items_imagen)[:8]
+                else:
+                    items_texto = [item for item in resto_inicio if item.get("modalidad") == "texto"][:6]
+                    top_mejorar = ([hallazgo_inicio_audio] + items_texto)[:8]
+            else:
+                top_mejorar = [hallazgo_inicio_audio] + [
+                    item for item in top_mejorar if item.get("variable") != variable_inicio
+                ]
+                top_mejorar = top_mejorar[:8]
 
         if (
             len(modalidades_fusion) >= 2
@@ -988,7 +1070,7 @@ class MotorInferenciaMultimodal:
             else None
         )
         sugerencia_genero = sugerir_genero_musical_optimo(
-            genero_actual=genero_musical,
+            genero_actual=genero_efectivo,
             texto=texto_valido,
             metricas_texto=crudo_texto,
             imagen=imagen,
@@ -1004,7 +1086,7 @@ class MotorInferenciaMultimodal:
             genero_referencia = (
                 str(sugerencia_genero["genero_sugerido"])
                 if sugerencia_genero.get("cambio_recomendado")
-                else genero_musical
+                else genero_efectivo
             )
             canciones_recomendadas = recomendar_canciones_referencia(
                 genero=genero_referencia,
@@ -1014,7 +1096,8 @@ class MotorInferenciaMultimodal:
 
         reporte: dict[str, object] = {
             "plataforma": plat,
-            "genero_musical": genero_musical,
+            "genero_musical": genero_efectivo,
+            "genero_detectado_auto": genero_detectado_auto,
             "modalidades_activas": list(modalidades_fusion.keys()),
             "score_global": fusion["score_global"],
             "probabilidad_global": fusion["probabilidad_global"],
@@ -1252,7 +1335,7 @@ def _normalizar_genero_catalogo(raw: str) -> str:
         return "latino_reggaeton"
     if any(k in texto for k in ("metal", "punk", "hardcore", "emo")):
         return "metal_punk"
-    if any(k in texto for k in ("r-n-b", "r&b", "soul", "funk", "gospel")):
+    if any(k in texto for k in ("r-n-b", "r&b", "soul", "gospel")):
         return "r_and_b_soul"
     if "rock" in texto:
         return "rock"
@@ -1369,7 +1452,7 @@ def recomendar_canciones_referencia(
         recomendadas.append(
             {
                 "cancion": str(fila.cancion),
-                "artista": str(fila.artista),
+                "artista": str(fila.artista).replace(";", ", "),
                 "bpm": round(float(fila.bpm), 1),
                 "genero": str(fila.genero),
             }

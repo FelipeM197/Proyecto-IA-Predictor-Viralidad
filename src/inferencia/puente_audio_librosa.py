@@ -6,10 +6,24 @@ import os
 from pathlib import Path
 import tempfile
 
+import joblib
 import librosa
 import numpy as np
 
 from config import settings
+
+_DETECTOR_GENERO_CACHE: dict[str, object] | None = None
+
+
+def _cargar_detector_genero() -> dict[str, object] | None:
+    global _DETECTOR_GENERO_CACHE
+    if _DETECTOR_GENERO_CACHE is not None:
+        return _DETECTOR_GENERO_CACHE
+    ruta = settings.MODELOS_DIR / "optimizado_gpu" / "clasificador_genero_audio.joblib"
+    if not ruta.is_file():
+        return None
+    _DETECTOR_GENERO_CACHE = joblib.load(ruta)
+    return _DETECTOR_GENERO_CACHE
 
 GENEROS_CONTRATO = (
     "acustico_folk",
@@ -60,7 +74,7 @@ COLUMNAS_AUDIO_CONTRATO = [
 def _cargar_onda_acotada(
     fuente: str | Path | bytes,
     nombre_archivo: str | None = None,
-) -> tuple[np.ndarray, int, float, float, float]:
+) -> tuple[np.ndarray, int, float, float, float, float]:
     ruta_tmp: Path | None = None
     if isinstance(fuente, bytes):
         sufijo = Path(nombre_archivo).suffix.lower() if nombre_archivo else ".wav"
@@ -97,8 +111,11 @@ def _cargar_onda_acotada(
                 if len(intervalo_activo) >= 2
                 else 0.0
             )
+            n_3s = min(len(onda_inicio), int(3.0 * sr_inicio))
+            rms_3s = float(np.sqrt(np.mean(onda_inicio[:n_3s] ** 2))) if n_3s > 0 else 0.0
         else:
             silencio_inicial_sec = 0.0
+            rms_3s = 0.0
 
         offset_analisis_sec = round(duracion_real_sec * 0.20, 2) if duracion_real_sec > 45.0 else 0.0
         onda, sr = librosa.load(
@@ -115,7 +132,7 @@ def _cargar_onda_acotada(
     onda_f32 = np.asarray(onda, dtype=np.float32)
     if onda_f32.size == 0:
         raise ValueError("El archivo de audio no contiene muestras validas.")
-    return onda_f32, int(sr), duracion_real_sec, offset_analisis_sec, silencio_inicial_sec
+    return onda_f32, int(sr), duracion_real_sec, offset_analisis_sec, silencio_inicial_sec, rms_3s
 
 
 def _estimar_tonalidad_y_modo(chroma_media: np.ndarray) -> tuple[int, int]:
@@ -138,11 +155,11 @@ def _estimar_tonalidad_y_modo(chroma_media: np.ndarray) -> tuple[int, int]:
 
 def extraer_caracteristicas_audio(
     fuente: str | Path | bytes,
-    genero_musical: str = "otros",
+    genero_musical: str = "auto",
     nombre_archivo: str | None = None,
 ) -> dict[str, object]:
     """Extrae las 28 variables exactas de audio_canciones y metricas fisicas auxiliares."""
-    y, sr, duracion_real_sec, offset_analisis_sec, silencio_inicial_sec = _cargar_onda_acotada(
+    y, sr, duracion_real_sec, offset_analisis_sec, silencio_inicial_sec, rms_3s = _cargar_onda_acotada(
         fuente,
         nombre_archivo=nombre_archivo,
     )
@@ -155,6 +172,8 @@ def extraer_caracteristicas_audio(
         if 0 < muestra_inicio < len(y) and (len(y) - muestra_inicio) >= settings.N_FFT
         else y
     )
+    rms_cuerpo = float(np.sqrt(np.mean(y_activa ** 2))) if len(y_activa) > 0 else 0.0
+    ratio_energia_inicio = round(rms_3s / (rms_cuerpo + 1e-9), 4)
 
     if duracion_real_sec < 60.0:
         # Neutraliza duracion en clips cortos usando mediana de entrenamiento para no castigar Reels/Shorts
@@ -258,10 +277,6 @@ def extraer_caracteristicas_audio(
     contraste_emocional = float(valence * energy)
     ratio_voz_acustica = float(speechiness / (acousticness + 1e-4))
 
-    genero_limpio = str(genero_musical or "otros").strip().lower()
-    if genero_limpio not in GENEROS_CONTRATO:
-        genero_limpio = "otros"
-
     caracteristicas: dict[str, float] = {
         "duration": round(duracion_ms, 4),
         "danceability": round(danceability, 6),
@@ -281,18 +296,39 @@ def extraer_caracteristicas_audio(
         "ratio_voz_acustica": round(ratio_voz_acustica, 6),
         "duracion_log": round(duracion_log, 6),
     }
+
+    solicitud_genero = str(genero_musical or "auto").strip().lower()
+    genero_detectado_auto = False
+    if solicitud_genero == "auto":
+        detector = _cargar_detector_genero()
+        if detector is not None:
+            cols_detector = list(detector["columnas"])  # type: ignore[arg-type]
+            x_det = np.array([[caracteristicas[c] for c in cols_detector]], dtype=np.float32)
+            idx_clase = int(detector["modelo"].predict(x_det)[0])  # type: ignore[index, union-attr]
+            clases = list(detector["clases"])  # type: ignore[arg-type]
+            genero_limpio = str(clases[idx_clase]) if 0 <= idx_clase < len(clases) else "otros"
+            if genero_limpio not in GENEROS_CONTRATO:
+                genero_limpio = "otros"
+            genero_detectado_auto = True
+        else:
+            genero_limpio = "otros"
+    else:
+        genero_limpio = solicitud_genero if solicitud_genero in GENEROS_CONTRATO else "otros"
+
     for gen in GENEROS_CONTRATO:
         caracteristicas[f"gen_{gen}"] = 1.0 if gen == genero_limpio else 0.0
 
     return {
         "caracteristicas": caracteristicas,
         "genero_normalizado": genero_limpio,
+        "genero_detectado_auto": genero_detectado_auto,
         "metricas_fisicas": {
             "duracion_real_sec": round(duracion_real_sec, 2),
             "duracion_analizada_sec": round(duracion_analizada_sec, 2),
             "offset_analisis_sec": round(offset_analisis_sec, 2),
             "tempo_bpm": round(tempo, 2),
             "silencio_inicial_sec": round(silencio_inicial_sec, 3),
+            "ratio_energia_inicio": ratio_energia_inicio,
             "duracion_sec": round(duracion_real_sec, 2),
         },
     }

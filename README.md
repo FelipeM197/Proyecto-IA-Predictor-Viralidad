@@ -468,3 +468,33 @@ La Fase 4 integra las ramas calibradas de Audio, Texto e Imagenes en un pipeline
 ```powershell
 .\.venv\Scripts\python.exe -m pytest tests/test_fase4_fusion_y_ollama.py -q --tb=short --no-header
 ```
+
+---
+
+## Guia Oficial de Exposicion
+
+La exposicion del proyecto sigue cuatro cuadernos maestros en `notebooks/pipeline_final/`, respaldados por la documentacion de limpieza visual y las fichas de los modelos en produccion.
+
+### 1. Indice Ordenado de Cuadernos Maestros (`notebooks/pipeline_final/`)
+
+1. [`01_limpieza_unificada_audio_texto_imagenes.ipynb`](notebooks/pipeline_final/01_limpieza_unificada_audio_texto_imagenes.ipynb): Abre la defensa mostrando como se corrigen los cinco sesgos estadisticos antes de entrenar cualquier modelo. Reune el flujo de diez secciones para audio, texto e imagenes junto con los preparadores de extremos en GPU y certifica cero fuga de datos entre particiones.
+2. [`02_modelos_predictivos_y_calibracion.ipynb`](notebooks/pipeline_final/02_modelos_predictivos_y_calibracion.ipynb): Presenta la arquitectura matematica de entrenamiento. Separa los extractores congelados de las tres redes propias en PyTorch (`RedAudioPLRGRN`, `RedTextoGMU` y `RedImagenConvolucionalGMU`), integra el detector automatico de genero musical y detalla la calibracion en validacion (`Temperature Scaling` y `Platt Scaling`) junto con la ponderacion por `SLSQP`.
+3. [`03_puente_multimodal_e_interconexion.ipynb`](notebooks/pipeline_final/03_puente_multimodal_e_interconexion.ipynb): Muestra el recorrido de una muestra real desde los bytes crudos hasta la probabilidad calibrada. Explica el puente acustico en `librosa`, el puente visual con `OpenCV` y `MobileNetV3-Large`, el modulo de coherencia multimodal cruzada y la fusion tardia ponderada.
+4. [`04_agentes_ollama_y_demo_completa.ipynb`](notebooks/pipeline_final/04_agentes_ollama_y_demo_completa.ipynb): Cierra la presentacion con la capa interactiva de salida. Detalla el traductor determinista de acciones y los cuatro agentes locales en `Ollama` (descriptor visual, asesor de edicion, redactor y director de arte) dentro de una demostracion completa de principio a fin.
+
+### 2. Cuadernos de Limpieza de Imagenes (`notebooks/documentacion_limpieza/imagenes/`)
+
+Cada dominio visual cuenta con su propio cuaderno autocontenido de diez secciones, deduplicacion por `id` y `phash` DCT de 64 bits, extraccion de 19 rasgos `OpenCV`, winsorizacion `[0.01, 0.99]` y protocolo de extremos en GPU con `StratifiedGroupKFold(n_splits=6)` y `QuantileTransformer` ajustados solo en entrenamiento:
+
+| Red / Dominio | Cuaderno Autocontenido (`.ipynb`) | Alcance en Limpieza Visual |
+| :--- | :--- | :--- |
+| **YouTube** | [`01_limpieza_imagenes_10_secciones_youtube.ipynb`](notebooks/documentacion_limpieza/imagenes/01_limpieza_imagenes_10_secciones_youtube.ipynb) | Miniaturas de YouTube bajo el flujo de diez secciones y protocolo de extremos en GPU. |
+| **TikTok** | [`02_limpieza_imagenes_10_secciones_tiktok.ipynb`](notebooks/documentacion_limpieza/imagenes/02_limpieza_imagenes_10_secciones_tiktok.ipynb) | Portadas de TikTok con reglas fisicas visuales, filtro `1.5*IQR` y control de fugas. |
+| **Instagram** | [`03_limpieza_imagenes_10_secciones_instagram.ipynb`](notebooks/documentacion_limpieza/imagenes/03_limpieza_imagenes_10_secciones_instagram.ipynb) | Publicaciones de Instagram con deduplicacion perceptual, auditoria de colinealidad y PCA/Z-Score en `train`. |
+| **Multired 1:1:1** | [`04_limpieza_imagenes_10_secciones_multired.ipynb`](notebooks/documentacion_limpieza/imagenes/04_limpieza_imagenes_10_secciones_multired.ipynb) | Conjunto homologado entre las tres plataformas para evaluacion visual comparativa. |
+
+### 3. Actualizaciones en `notebooks/documentacion_modelos/`
+
+La ficha [`05_modelo_imagenes_cv.ipynb`](notebooks/documentacion_modelos/05_modelo_imagenes_cv.ipynb) fue actualizada para documentar la rama `imagenes_cv` vigente: la arquitectura `RedImagenConvolucionalGMU`, la serializacion de `proy_espacial`, los modelos de Gradient Boosting complementarios, la calibracion OOF de 5 pliegues en `val`, la mezcla de cuatro familias y los resultados finales sobre `test`.
+
+Ademas, se agrego [`06_modelo_detector_genero_audio.ipynb`](notebooks/documentacion_modelos/06_modelo_detector_genero_audio.ipynb) para el clasificador auxiliar `clasificador_genero_audio`. Este cuaderno justifica la exclusion de `duration` y `duracion_log` para trabajar con 15 rasgos acusticos y 4 interacciones sin dependencia temporal, expone `scripts/entrenar_detector_genero.py` y registra su latencia en CPU (< 5 ms) antes de alimentar a `QuantileTransformer` y `RedAudioPLRGRN`.

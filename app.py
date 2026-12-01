@@ -29,6 +29,12 @@ OPCIONES_PLATAFORMA = {
     "Instagram": "instagram",
 }
 
+OPCIONES_MODELOS_OLLAMA = {
+    "Equilibrado - Qwen 3.5 4B (Texto + Vision)": "qwen3.5:4b",
+    "Maxima calidad texto - Qwen 2.5 7B": "qwen2.5:7b",
+    "Rapido / Ligero - Llama 3.2 3B": "llama3.2:3b",
+}
+
 ETIQUETAS_GENEROS = {
     "acustico_folk": "Acustico / Folk",
     "electronica_dance": "Electronica / Dance",
@@ -50,7 +56,9 @@ def _cargar_motor_cacheado():
 
 
 @st.cache_data(ttl=15, show_spinner=False)
-def _verificar_estado_ollama_cacheado() -> dict[str, object]:
+def _verificar_estado_ollama_cacheado(modelo: str | None = None) -> dict[str, object]:
+    if modelo:
+        return verificar_estado_ollama(modelo=modelo)
     return verificar_estado_ollama()
 
 
@@ -119,16 +127,29 @@ def main() -> None:
         )
         plataforma = OPCIONES_PLATAFORMA[nombre_plat]
 
-        genero_seleccionado = st.selectbox(
-            "Genero musical del audio",
-            options=list(GENEROS_CONTRATO),
-            index=list(GENEROS_CONTRATO).index("pop"),
-            format_func=lambda g: ETIQUETAS_GENEROS.get(g, g),
+        etiqueta_modelo = st.selectbox(
+            "Modelo IA",
+            options=list(OPCIONES_MODELOS_OLLAMA.keys()),
+            index=0,
         )
+        modelo_seleccionado = OPCIONES_MODELOS_OLLAMA[etiqueta_modelo]
+
+        with st.expander("Ajuste manual de genero (opcional)", expanded=False):
+            opciones_genero = ["auto", *GENEROS_CONTRATO]
+            genero_elegido = st.selectbox(
+                "Genero musical",
+                options=opciones_genero,
+                index=0,
+                format_func=lambda g: (
+                    "Automatico (detectar del audio)"
+                    if g == "auto"
+                    else ETIQUETAS_GENEROS.get(g, g)
+                ),
+            )
 
         st.divider()
         st.subheader("Estado del Asesor IA")
-        estado_ollama = _verificar_estado_ollama_cacheado()
+        estado_ollama = _verificar_estado_ollama_cacheado(modelo_seleccionado)
         if estado_ollama["disponible"] and estado_ollama["modelo_instalado"]:
             st.success(f"Ollama en linea ({estado_ollama['modelo']})")
         elif estado_ollama["disponible"]:
@@ -141,6 +162,22 @@ def main() -> None:
                 f"Ollama fuera de linea ({estado_ollama['modelo']}). "
                 "Se activara el respaldo determinista automatico."
             )
+
+        if modelo_seleccionado == "qwen3.5:4b":
+            if estado_ollama["disponible"] and estado_ollama["modelo_instalado"]:
+                st.success("Vision nativa en linea (qwen3.5:4b)")
+            elif estado_ollama["disponible"]:
+                st.caption("Vision offline: falta instalar qwen3.5:4b.")
+            else:
+                st.caption("Vision offline (qwen3.5:4b): solo CLIP activo.")
+        else:
+            estado_vision = _verificar_estado_ollama_cacheado(modelo="moondream")
+            if estado_vision["disponible"] and estado_vision["modelo_instalado"]:
+                st.success("Vision en linea (moondream)")
+            elif estado_vision["disponible"]:
+                st.caption("Vision offline: falta instalar moondream.")
+            else:
+                st.caption("Vision offline (moondream): solo CLIP activo.")
 
     st.session_state.setdefault("texto_publicacion_input", "")
 
@@ -252,7 +289,7 @@ def main() -> None:
         archivo_imagen = st.file_uploader(
             "Sube una portada o miniatura (opcional)",
             type=["jpg", "jpeg", "png", "webp"],
-            help="Se extraen 21 variables visuales en OpenCV y mapas espaciales con MobileNetV3-Large + RedImagenConvolucionalGMU.",
+            help="Se extraen 19 variables visuales en OpenCV y mapas espaciales con MobileNetV3-Large + RedImagenConvolucionalGMU.",
         )
         if archivo_imagen is not None:
             st.image(archivo_imagen, width=320)
@@ -284,21 +321,24 @@ def main() -> None:
             texto=texto_limpio or None,
             hora_publicacion=hora_publicacion,
             audio=bytes_audio,
-            genero_musical=genero_seleccionado,
+            genero_musical=genero_elegido,
             nombre_archivo_audio=nombre_audio,
             imagen=bytes_imagen,
+            modelo_ollama=modelo_seleccionado,
         )
         if origen_audio == "Descargar desde enlace (yt-dlp)" and st.session_state.get("audio_url_titulo"):
             reporte["titulo_pista"] = str(st.session_state["audio_url_titulo"]).strip()
-        asesoria = generar_recomendaciones_asesor(reporte)
+        asesoria = generar_recomendaciones_asesor(reporte, modelo=modelo_seleccionado)
         recomendaciones_lista = list(asesoria.get("recomendaciones", []))  # type: ignore[arg-type]
         ejemplo_copy = generar_ejemplo_descripcion(
             reporte,
             recomendaciones_lista,
+            modelo=modelo_seleccionado,
         )
         prompt_portada = generar_prompt_imagen(
             reporte,
             recomendaciones_lista,
+            modelo=modelo_seleccionado,
         )
 
     st.divider()
@@ -320,11 +360,20 @@ def main() -> None:
             label=modalidad.capitalize(),
             value=f"{info['score']:.1f} / 100",
         )
+        if modalidad == "audio" and reporte.get("genero_musical"):
+            etiqueta_gen = ETIQUETAS_GENEROS.get(
+                str(reporte["genero_musical"]),
+                str(reporte["genero_musical"]),
+            )
+            if reporte.get("genero_detectado_auto"):
+                cols_resumen[idx].caption(f"Genero detectado automaticamente: {etiqueta_gen}")
+            else:
+                cols_resumen[idx].caption(f"Genero seleccionado: {etiqueta_gen}")
     if tiene_coherencia:
         coh_val = float(coherencia.get("coherencia_global", 0.0) or 0.0)
         cols_resumen[-1].metric("Coherencia Multimodal", f"{coh_val:.1f} %")
         desc_visual = str(coherencia.get("descripcion_imagen") or "").strip()
-        if desc_visual:
+        if len(desc_visual.split()) >= 4:
             cols_resumen[-1].caption(f"Contenido visual detectado: {desc_visual}")
         if bool(coherencia.get("alerta_coherencia")) or coh_val < 50.0:
             motivo_coh = str(
@@ -338,8 +387,12 @@ def main() -> None:
     st.subheader("Que cambiar antes de publicar")
     if asesoria.get("aviso"):
         st.caption(f"Modo respaldo local activo ({asesoria['modelo']}).")
-    for idx, rec in enumerate(asesoria.get("recomendaciones", []), start=1):  # type: ignore[arg-type]
-        st.markdown(f"{idx}. {rec}")
+    st.markdown(
+        "\n".join(
+            f"{idx}. {rec}"
+            for idx, rec in enumerate(asesoria.get("recomendaciones", []), start=1)  # type: ignore[arg-type]
+        )
+    )
 
     nota_horario = str(asesoria.get("nota_horario", "") or "").strip()
     if nota_horario:

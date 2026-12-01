@@ -42,8 +42,7 @@ def _abrir_imagen_pil(imagen: str | Path | bytes | Image.Image) -> Image.Image:
 
 
 def _normalizar_similitud_clip(similitud: float) -> float:
-    normalizada = (float(similitud) - 0.14) / 0.18
-    return float(np.clip(normalizada, 0.0, 1.0))
+    return float(np.clip((float(similitud) - 0.12) / 0.16, 0.0, 1.0))
 
 
 def _energia_sentimiento_texto(texto: str, metricas_texto: dict[str, float] | None) -> tuple[float, float]:
@@ -67,10 +66,23 @@ def _energia_temperatura_imagen(
     metricas_imagen: dict[str, float] | None,
 ) -> tuple[float, float]:
     if metricas_imagen:
-        brillo_std = float(metricas_imagen.get("brillo_std", 40.0) or 40.0)
-        saturacion = float(metricas_imagen.get("saturacion_media", 90.0) or 90.0)
-        contraste_cb = float(metricas_imagen.get("contraste_centro_borde", 15.0) or 15.0)
-        energia_visual = float(np.clip(0.5 * (brillo_std / 75.0) + 0.3 * (saturacion / 180.0) + 0.2 * (contraste_cb / 40.0), 0.0, 1.0))
+        brillo_std_raw = metricas_imagen.get("brillo_std")
+        saturacion_raw = metricas_imagen.get("saturacion_media")
+        contraste_raw = metricas_imagen.get("contraste_centro_borde")
+        brillo_std = float(brillo_std_raw if brillo_std_raw is not None else 40.0)
+        saturacion = float(saturacion_raw if saturacion_raw is not None else 90.0)
+        contraste_cb = float(contraste_raw if contraste_raw is not None else 15.0)
+
+        # El extractor OpenCV entrega metricas normalizadas en [0, 1]; otros llamadores pueden usar 8 bits
+        if brillo_std <= 1.5 and saturacion <= 1.5:
+            brillo_norm = float(np.clip(brillo_std / 0.40, 0.0, 1.0))
+            sat_norm = float(np.clip(saturacion / 0.65, 0.0, 1.0))
+            contraste_norm = float(np.clip((contraste_cb + 0.15) / 0.45, 0.0, 1.0))
+            energia_visual = float(np.clip(0.5 * brillo_norm + 0.3 * sat_norm + 0.2 * contraste_norm, 0.0, 1.0))
+        else:
+            energia_visual = float(
+                np.clip(0.5 * (brillo_std / 75.0) + 0.3 * (saturacion / 180.0) + 0.2 * (contraste_cb / 40.0), 0.0, 1.0)
+            )
     elif imagen_pil is not None:
         arr = np.asarray(imagen_pil.resize((64, 64)), dtype=np.float32)
         gris = arr.mean(axis=2)
@@ -84,8 +96,12 @@ def _energia_temperatura_imagen(
         canal_b = float(arr[:, :, 2].mean())
         temperatura = float(np.clip(0.5 + (canal_r - canal_b) / 160.0, 0.0, 1.0))
     else:
-        brillo = float((metricas_imagen or {}).get("brillo_medio", 128.0) or 128.0)
-        temperatura = float(np.clip(brillo / 255.0, 0.0, 1.0))
+        brillo_raw = (metricas_imagen or {}).get("brillo_medio")
+        brillo = float(brillo_raw if brillo_raw is not None else 128.0)
+        if brillo <= 1.0:
+            temperatura = float(np.clip(brillo, 0.0, 1.0))
+        else:
+            temperatura = float(np.clip(brillo / 255.0, 0.0, 1.0))
 
     return energia_visual, temperatura
 
@@ -169,7 +185,10 @@ class EvaluadorCoherenciaMultimodal:
                         )[0]
                     coseno_desc = float(np.dot(emb_txt, emb_desc))
                     score_desc = float(np.clip((coseno_desc - 0.25) / 0.45, 0.0, 1.0))
-                    return min(score_img, score_desc)
+                    # Evita que un error menor en el texto castigue una imagen confirmada por moondream
+                    if score_desc >= 0.55:
+                        return max(score_img, score_desc)
+                    return 0.55 * score_img + 0.45 * score_desc
                 return score_img
             except Exception:
                 pass
@@ -178,7 +197,9 @@ class EvaluadorCoherenciaMultimodal:
         arr = np.asarray(imagen_pil.resize((64, 64)), dtype=np.float32)
         desv_color = float(arr.std())
         if metricas_imagen:
-            desv_color = max(desv_color, float(metricas_imagen.get("brillo_std", 0.0) or 0.0))
+            brillo_std = float(metricas_imagen.get("brillo_std", 0.0) or 0.0)
+            brillo_std_255 = brillo_std * 255.0 if brillo_std <= 1.5 else brillo_std
+            desv_color = max(desv_color, brillo_std_255)
 
         # Una imagen completamente lisa o vacia no es coherente con un texto especifico
         if desv_color < 6.0 and len(texto.split()) >= 3:
@@ -318,11 +339,11 @@ class EvaluadorCoherenciaMultimodal:
             100.0 * float(np.clip(0.65 * min(activos.values()) + 0.35 * (sum(activos.values()) / len(activos)), 0.0, 1.0)),
             1,
         )
-        alerta = bool(coherencia_global < 50.0 or any(v < 0.45 for v in activos.values()))
+        alerta = bool(coherencia_global < 45.0 or any(v < 0.38 for v in activos.values()))
 
         motivo = ""
         if alerta:
-            if pares["imagen_texto"] is not None and pares["imagen_texto"] < 0.45:
+            if pares["imagen_texto"] is not None and pares["imagen_texto"] < 0.38:
                 motivo = "Imagen vs Texto: la imagen no muestra lo que describe tu texto."
             else:
                 peor_par = min(activos, key=lambda k: activos[k])
