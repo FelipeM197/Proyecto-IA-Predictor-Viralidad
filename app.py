@@ -341,6 +341,13 @@ def main() -> None:
     for idx, rec in enumerate(asesoria.get("recomendaciones", []), start=1):  # type: ignore[arg-type]
         st.markdown(f"{idx}. {rec}")
 
+    nota_horario = str(asesoria.get("nota_horario", "") or "").strip()
+    if nota_horario:
+        if asesoria.get("horario_optimo"):
+            st.success(nota_horario)
+        else:
+            st.warning(nota_horario)
+
     if ejemplo_copy.get("exito"):
         st.subheader("Ejemplo de descripcion optimizada (lista para copiar)")
         if ejemplo_copy.get("aviso"):
@@ -363,9 +370,17 @@ def main() -> None:
     )
     if canciones_recomendadas:
         st.subheader("Canciones virales de referencia")
-        score_audio = float(desglose.get("audio", {}).get("score", 0.0) or 0.0)
-        if score_audio >= 75.0:
-            st.caption("Tu pista actual ya tiene muy buen potencial; estas son solo alternativas de estilo similar.")
+        sug_genero = reporte.get("sugerencia_genero")
+        cambio_genero = isinstance(sug_genero, dict) and bool(sug_genero.get("cambio_recomendado"))
+        if cambio_genero:
+            st.info(str(sug_genero.get("motivo", "")))
+            g_sug = str(sug_genero.get("genero_sugerido", ""))
+            etiqueta_sug = ETIQUETAS_GENEROS.get(g_sug, g_sug)
+            st.caption(f"Pistas virales sugeridas en el estilo recomendado ({etiqueta_sug}):")
+        else:
+            score_audio = float(desglose.get("audio", {}).get("score", 0.0) or 0.0)
+            if score_audio >= 75.0:
+                st.caption("Tu pista actual ya tiene muy buen potencial; estas son solo alternativas de estilo similar.")
         cols_canciones = st.columns(len(canciones_recomendadas))
         for idx, pista in enumerate(canciones_recomendadas):
             with cols_canciones[idx]:

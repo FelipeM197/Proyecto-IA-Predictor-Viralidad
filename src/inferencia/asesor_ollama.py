@@ -90,6 +90,31 @@ def _traducir_item_editor(item: dict[str, object]) -> str:
     return f"Ajusta {etiqueta} en el editor para mejorar el ritmo general de la publicacion."
 
 
+def _formatear_accion_horario(reporte: dict[str, object], diag_horario: dict[str, object]) -> str:
+    plataforma = str(reporte.get("plataforma", "la plataforma") or "la plataforma").strip().capitalize()
+    hora = int(diag_horario.get("hora_actual", 0))  # type: ignore[arg-type]
+    rango = list(diag_horario.get("rango_optimo") or [10, 20])  # type: ignore[arg-type]
+    h_min = int(rango[0])
+    h_max = int(rango[1]) if len(rango) > 1 else h_min
+    h_med = int(diag_horario.get("mediana_hora", (h_min + h_max) // 2))  # type: ignore[arg-type]
+    return (
+        f"El horario elegido ({hora}:00) tiene menos alcance en {plataforma}: "
+        f"programa la publicacion entre las {h_min}:00 y las {h_max}:00 (ideal cerca de las {h_med}:00)."
+    )
+
+
+_VARIABLES_MUSICA = {
+    "loudness",
+    "energy",
+    "tempo",
+    "danceability",
+    "instrumentalness",
+    "speechiness",
+    "acousticness",
+    "valence",
+}
+
+
 def obtener_acciones_editor(reporte: dict[str, object]) -> list[str]:
     """Traduce top_mejorar a exactamente 3 acciones simples de edicion sin tecnicismos."""
     coherencia = reporte.get("coherencia_multimodal")
@@ -99,11 +124,38 @@ def obtener_acciones_editor(reporte: dict[str, object]) -> list[str]:
         alerta_coh = bool(coherencia.get("alerta_coherencia", False))
         desc_imagen = str(coherencia.get("descripcion_imagen") or "").strip()
 
+    diag_horario = reporte.get("diagnostico_horario")
+    horario_dict = diag_horario if isinstance(diag_horario, dict) else {}
+    horario_optimo = bool(horario_dict.get("es_optima", True))
+
+    sug_gen_raw = reporte.get("sugerencia_genero") or {}
+    sug_gen = sug_gen_raw if isinstance(sug_gen_raw, dict) else {}
+    cambio_genero = bool(sug_gen.get("cambio_recomendado"))
+    accion_genero = ""
+    if cambio_genero:
+        g_act = str(sug_gen.get("genero_actual", "")).strip()
+        g_sug = str(sug_gen.get("genero_sugerido", "")).strip()
+        accion_genero = (
+            f"Cambia la musica de {g_act} a {g_sug} para que encaje mejor "
+            "con el tono de tu publicacion."
+        )
+
     top_mejorar: list[dict[str, object]] = list(reporte.get("top_mejorar", []))  # type: ignore[arg-type]
     acciones: list[str] = []
+    horario_incluido = False
+    genero_incluido = False
     for item in top_mejorar:
-        if (
-            str(item.get("variable", "")).strip() == "coherencia_multimodal"
+        variable = str(item.get("variable", "")).strip()
+        if variable == "hora_publicacion":
+            if horario_optimo:
+                continue
+            accion = _formatear_accion_horario(reporte, horario_dict) if horario_dict else _traducir_item_editor(item)
+            horario_incluido = True
+        elif cambio_genero and variable in _VARIABLES_MUSICA and not genero_incluido:
+            accion = accion_genero
+            genero_incluido = True
+        elif (
+            variable == "coherencia_multimodal"
             and alerta_coh
             and desc_imagen
         ):
@@ -117,6 +169,17 @@ def obtener_acciones_editor(reporte: dict[str, object]) -> list[str]:
             acciones.append(accion)
         if len(acciones) >= 3:
             break
+
+    if cambio_genero and not genero_incluido:
+        if len(acciones) < 3:
+            acciones.append(accion_genero)
+        else:
+            acciones[-1] = accion_genero
+
+    if not horario_optimo and horario_dict and not horario_incluido and len(acciones) < 3:
+        accion_hora = _formatear_accion_horario(reporte, horario_dict)
+        if accion_hora not in acciones:
+            acciones.append(accion_hora)
 
     for extra in _ACCIONES_RELLENO_EDITOR:
         if len(acciones) >= 3:
@@ -259,12 +322,22 @@ def construir_prompt_asesor(reporte: dict[str, object]) -> tuple[str, str]:
     if isinstance(desglose, dict) and isinstance(desglose.get("audio"), dict):
         score_audio = float(desglose["audio"].get("score", 0.0) or 0.0)
 
+    sug_gen_raw = reporte.get("sugerencia_genero") or {}
+    sug_gen = sug_gen_raw if isinstance(sug_gen_raw, dict) else {}
+    cambio_genero = bool(sug_gen.get("cambio_recomendado"))
+    if cambio_genero:
+        resumen_compacto["cambio_genero_recomendado"] = {
+            "genero_actual": sug_gen.get("genero_actual", ""),
+            "genero_sugerido": sug_gen.get("genero_sugerido", ""),
+            "motivo": sug_gen.get("motivo", ""),
+        }
+
     pide_cambio_musica = any(
         palabra in accion.lower()
         for accion in acciones_editor
         for palabra in _PALABRAS_CAMBIO_MUSICA
     )
-    if pide_cambio_musica and (score_audio is None or score_audio < 70.0):
+    if (pide_cambio_musica and (score_audio is None or score_audio < 70.0)) or cambio_genero:
         referencias = _formatear_canciones_referencia(reporte)
         if referencias:
             resumen_compacto["canciones_de_referencia"] = referencias
@@ -352,6 +425,11 @@ def generar_recomendaciones_asesor(
     timeout_sec: float = settings.OLLAMA_TIMEOUT_SEC,
 ) -> dict[str, object]:
     """Consulta Ollama con JSON Schema estricto y activa respaldo determinista si falla."""
+    diag_horario_raw = reporte.get("diagnostico_horario") or {}
+    diag_horario = diag_horario_raw if isinstance(diag_horario_raw, dict) else {}
+    nota_horario = str(diag_horario.get("mensaje_corto", ""))
+    horario_optimo = bool(diag_horario.get("es_optima", True))
+
     base = host.rstrip("/")
     prompt_sistema, prompt_usuario = construir_prompt_asesor(reporte)
     cuerpo = {
@@ -383,6 +461,8 @@ def generar_recomendaciones_asesor(
                     "ollama_disponible": True,
                     "modelo": modelo,
                     "recomendaciones": acciones,
+                    "nota_horario": nota_horario,
+                    "horario_optimo": horario_optimo,
                     "aviso": "",
                 }
         motivo = "La respuesta de Ollama no cumplio el esquema de 3 recomendaciones."
@@ -395,6 +475,8 @@ def generar_recomendaciones_asesor(
         "ollama_disponible": False,
         "modelo": modelo,
         "recomendaciones": _respaldo_determinista(reporte),
+        "nota_horario": nota_horario,
+        "horario_optimo": horario_optimo,
         "aviso": f"Ollama no disponible; se generaron recomendaciones deterministas sobre umbrales virales. {motivo}",
     }
 

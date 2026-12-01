@@ -935,6 +935,128 @@ def test_coherencia_estricta_y_describir_imagen_ollama(
     assert describir_imagen_ollama(b"bytes_imagen_falsa") == ""
 
 
+def test_diagnostico_horario_optimo_y_fuera_de_rango(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def urlopen_error(req, timeout=10):
+        raise urllib.error.URLError("Ollama apagado")
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen_error)
+    motor = obtener_motor()
+
+    reporte_optimo = motor.predecir(
+        plataforma="tiktok",
+        texto="Nuevo tema de prueba grabado hoy en vivo #musica",
+        hora_publicacion=14,
+    )
+    diag_opt = reporte_optimo["diagnostico_horario"]
+    assert diag_opt["es_optima"] is True
+    assert diag_opt["rango_optimo"] == [10, 18]
+    assert all(item.get("variable") != "hora_publicacion" for item in reporte_optimo["top_mejorar"])
+
+    asesoria_opt = generar_recomendaciones_asesor(reporte_optimo)
+    assert asesoria_opt["horario_optimo"] is True
+    assert "Buena hora" in str(asesoria_opt["nota_horario"])
+
+    reporte_malo = motor.predecir(
+        plataforma="tiktok",
+        texto="Nuevo tema de prueba grabado hoy en vivo #musica",
+        hora_publicacion=2,
+    )
+    diag_malo = reporte_malo["diagnostico_horario"]
+    assert diag_malo["es_optima"] is False
+    assert diag_malo["rango_optimo"] == [10, 18]
+    assert any(item.get("variable") == "hora_publicacion" for item in reporte_malo["top_mejorar"])
+
+
+def test_asesor_offline_incluye_rango_horario_cuando_no_es_optima(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def urlopen_error(req, timeout=10):
+        raise urllib.error.URLError("Ollama apagado")
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen_error)
+
+    reporte = {
+        "plataforma": "tiktok",
+        "top_mejorar": [
+            {
+                "variable": "hora_publicacion",
+                "etiqueta": "Hora de publicacion",
+                "modalidad": "texto",
+                "valor_actual": 2.0,
+                "p25": 10.0,
+                "p50": 14.0,
+                "p75": 18.0,
+                "estado": "por_debajo",
+                "desviacion_relativa": 1.0,
+                "detalle": "hora_publicacion: 2:00 (rango optimo viral: 10:00 a 18:00)",
+            }
+        ],
+        "diagnostico_horario": {
+            "hora_actual": 2,
+            "es_optima": False,
+            "rango_optimo": [10, 18],
+            "mediana_hora": 14,
+            "mensaje_corto": "Horario poco favorable (2:00): en Tiktok conviene publicar entre las 10:00 y las 18:00.",
+        },
+    }
+
+    asesoria = generar_recomendaciones_asesor(reporte)
+    assert asesoria["origen"] == "respaldo_determinista"
+    assert asesoria["horario_optimo"] is False
+    assert "10:00" in str(asesoria["nota_horario"])
+    assert "18:00" in str(asesoria["nota_horario"])
+    texto_recs = " ".join(str(r) for r in asesoria["recomendaciones"])
+    assert "10:00" in texto_recs
+    assert "18:00" in texto_recs
+
+
+def test_sugerencia_cambio_genero_dinamico() -> None:
+    from src.inferencia.asesor_ollama import construir_prompt_asesor
+    from src.inferencia.predictor_multimodal import (
+        recomendar_canciones_referencia,
+        sugerir_genero_musical_optimo,
+    )
+
+    sug = sugerir_genero_musical_optimo(
+        genero_actual="metal_punk",
+        texto="Tutorial facil de cocina y cafe para manana",
+        pares_coherencia={"audio_texto": 0.35},
+        score_audio=48.0,
+        tiene_audio=True,
+    )
+
+    assert sug["cambio_recomendado"] is True
+    assert sug["genero_actual"] == "metal_punk"
+    assert sug["genero_sugerido"] != "metal_punk"
+    assert sug["genero_sugerido"] in {"acustico_folk", "pop", "jazz_clasica"}
+    assert "encaja mejor" in str(sug["motivo"])
+
+    canciones = recomendar_canciones_referencia(
+        genero=str(sug["genero_sugerido"]),
+        tempo_bpm=110.0,
+        top_k=3,
+    )
+    assert len(canciones) == 3
+    assert all(pista["genero"] == sug["genero_sugerido"] for pista in canciones)
+
+    reporte_simulado = {
+        "plataforma": "tiktok",
+        "desglose_modalidades": {"audio": {"score": 48.0}},
+        "top_mejorar": [{"variable": "loudness", "estado": "por_debajo"}],
+        "sugerencia_genero": sug,
+        "canciones_recomendadas": canciones,
+    }
+    _, prompt_usuario = construir_prompt_asesor(reporte_simulado)
+    carga = json.loads(prompt_usuario)
+    assert carga["cambio_genero_recomendado"]["genero_sugerido"] == sug["genero_sugerido"]
+    assert "canciones_de_referencia" in carga
+    assert len(carga["canciones_de_referencia"]) == 3
+
+
+
+
 
 
 

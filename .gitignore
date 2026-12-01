@@ -59,4 +59,5 @@ plan.zip
 *.zip
 contexto modelos/
 contexto respuesta/
+contexto agentes/
 contexto respuesta/

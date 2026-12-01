@@ -14,7 +14,12 @@ import torch
 
 from config import settings
 from src.inferencia.asesor_ollama import describir_imagen_ollama
-from src.inferencia.coherencia_multimodal import obtener_evaluador_coherencia
+from src.inferencia.coherencia_multimodal import (
+    _abrir_imagen_pil,
+    _energia_sentimiento_texto,
+    _energia_temperatura_imagen,
+    obtener_evaluador_coherencia,
+)
 from src.inferencia.puente_audio_librosa import GENEROS_CONTRATO, extraer_caracteristicas_audio
 from src.inferencia.puente_imagenes_cv import (
     modelos_imagen_disponibles,
@@ -335,6 +340,35 @@ def _repartir_cupos_mejorar(
     return seleccion[:3]
 
 
+def _evaluar_diagnostico_horario(
+    plataforma: str,
+    hora_publicacion: int,
+    umbrales_texto: dict,
+) -> dict[str, object]:
+    cuantiles = umbrales_texto.get(
+        "hora_publicacion",
+        {"p25": 10.0, "p50": 15.0, "p75": 20.0},
+    )
+    hora = int(hora_publicacion)
+    h_min = int(round(float(cuantiles.get("p25", 10.0))))
+    h_med = int(round(float(cuantiles.get("p50", 15.0))))
+    h_max = int(round(float(cuantiles.get("p75", 20.0))))
+    es_optima = h_min <= hora <= h_max
+    nombre_plat = str(plataforma).strip().capitalize()
+    mensaje_corto = (
+        f"Buena hora para publicar en {nombre_plat} ({hora}:00, pico alrededor de las {h_med}:00)."
+        if es_optima
+        else f"Horario poco favorable ({hora}:00): en {nombre_plat} conviene publicar entre las {h_min}:00 y las {h_max}:00."
+    )
+    return {
+        "hora_actual": hora,
+        "es_optima": es_optima,
+        "rango_optimo": [h_min, h_max],
+        "mediana_hora": h_med,
+        "mensaje_corto": mensaje_corto,
+    }
+
+
 def _equilibrar_top_mejorar_con_coherencia(
     top_mejorar: list[dict[str, object]],
     registro_coherencia: dict[str, object],
@@ -448,6 +482,8 @@ def _construir_diagnostico_umbrales(
                     continue
                 # Audio con buen potencial (>= 70) no debe sugerir cambio de cancion
                 if modalidad == "audio" and score_audio is not None and score_audio >= 70.0 and variable != "silencio_inicial_sec":
+                    continue
+                if variable == "hora_publicacion" and int(round(p25)) <= int(round(float(valor))) <= int(round(p75)):
                     continue
                 mejorar_por_modalidad.setdefault(modalidad, []).append(registro)
 
@@ -831,11 +867,51 @@ class MotorInferenciaMultimodal:
             mod: float(info["score"]) for mod, info in desglose.items()
         }
         umbrales = self._cargar_umbrales()
+        umbrales_texto = umbrales.get(f"{plat}_texto", {})
+        diagnostico_horario = _evaluar_diagnostico_horario(
+            plataforma=plat,
+            hora_publicacion=hora_publicacion,
+            umbrales_texto=umbrales_texto,
+        )
         top_favor, top_mejorar = _construir_diagnostico_umbrales(
             valores_crudos=valores_explicabilidad,  # type: ignore[arg-type]
             umbrales_por_dataset=umbrales,
             scores_modalidades=scores_modalidades,
         )
+
+        if diagnostico_horario["es_optima"]:
+            top_mejorar = [item for item in top_mejorar if item.get("variable") != "hora_publicacion"]
+        else:
+            rango_h = list(diagnostico_horario["rango_optimo"])  # type: ignore[arg-type]
+            h_min_val, h_max_val = int(rango_h[0]), int(rango_h[1])
+            h_med_val = int(diagnostico_horario["mediana_hora"])  # type: ignore[arg-type]
+            hora_val = int(diagnostico_horario["hora_actual"])  # type: ignore[arg-type]
+            detalle_hora = f"hora_publicacion: {hora_val}:00 (rango optimo viral: {h_min_val}:00 a {h_max_val}:00)"
+            ya_en_mejorar = False
+            for item in top_mejorar:
+                if item.get("variable") == "hora_publicacion":
+                    item["detalle"] = detalle_hora
+                    ya_en_mejorar = True
+            if not ya_en_mejorar:
+                estado_h = "por_debajo" if hora_val < h_min_val else "por_encima"
+                escala_h = max(float(h_max_val - h_min_val), float(h_med_val), 1.0)
+                desv_h = (h_min_val - hora_val) / escala_h if hora_val < h_min_val else (hora_val - h_max_val) / escala_h
+                registro_horario: dict[str, object] = {
+                    "variable": "hora_publicacion",
+                    "etiqueta": ETIQUETAS_VARIABLES.get("hora_publicacion", "Hora de publicacion"),
+                    "modalidad": "texto",
+                    "valor_actual": float(hora_val),
+                    "p25": float(h_min_val),
+                    "p50": float(h_med_val),
+                    "p75": float(h_max_val),
+                    "estado": estado_h,
+                    "desviacion_relativa": round(float(desv_h), 4),
+                    "detalle": detalle_hora,
+                }
+                if len(top_mejorar) < 3:
+                    top_mejorar.append(registro_horario)
+                else:
+                    top_mejorar[-1] = registro_horario
 
         silencio_sec = float(metricas_audio.get("silencio_inicial_sec", 0.0) or 0.0)
         if audio is not None and silencio_sec > 1.0:
@@ -906,11 +982,32 @@ class MotorInferenciaMultimodal:
                 scores_modalidades=scores_modalidades,
             )
 
+        pares_coh = (
+            coherencia_multimodal.get("pares")
+            if isinstance(coherencia_multimodal, dict)
+            else None
+        )
+        sugerencia_genero = sugerir_genero_musical_optimo(
+            genero_actual=genero_musical,
+            texto=texto_valido,
+            metricas_texto=crudo_texto,
+            imagen=imagen,
+            metricas_imagen=crudo_img,
+            pares_coherencia=pares_coh if isinstance(pares_coh, dict) else None,
+            score_audio=scores_modalidades.get("audio"),
+            tiene_audio=(audio is not None),
+        )
+
         canciones_recomendadas: list[dict[str, object]] = []
         if audio is not None:
             tempo_detectado = float(metricas_audio.get("tempo_bpm", 120.0) or 120.0)
+            genero_referencia = (
+                str(sugerencia_genero["genero_sugerido"])
+                if sugerencia_genero.get("cambio_recomendado")
+                else genero_musical
+            )
             canciones_recomendadas = recomendar_canciones_referencia(
-                genero=genero_musical,
+                genero=genero_referencia,
                 tempo_bpm=tempo_detectado,
                 top_k=3,
             )
@@ -927,6 +1024,8 @@ class MotorInferenciaMultimodal:
             "metricas_visuales_imagen": metricas_imagen,
             "top_favor": top_favor,
             "top_mejorar": top_mejorar,
+            "diagnostico_horario": diagnostico_horario,
+            "sugerencia_genero": sugerencia_genero,
             "canciones_recomendadas": canciones_recomendadas,
             "coherencia_multimodal": coherencia_multimodal,
         }
@@ -939,6 +1038,200 @@ class MotorInferenciaMultimodal:
 
 _INDICE_CANCIONES_VIRALES: pd.DataFrame | None = None
 _INSTANCIA_MOTOR: MotorInferenciaMultimodal | None = None
+
+ETIQUETAS_GENERO: dict[str, str] = {
+    "acustico_folk": "Acustico / Folk",
+    "electronica_dance": "Electronica / Dance",
+    "hip_hop_rap": "Hip-Hop / Rap",
+    "indie_alternativo": "Indie / Alternativo",
+    "jazz_clasica": "Jazz / Clasica",
+    "latino_reggaeton": "Latino / Reggaeton",
+    "metal_punk": "Metal / Punk",
+    "otros": "Otros",
+    "pop": "Pop",
+    "r_and_b_soul": "R&B / Soul",
+    "rock": "Rock",
+}
+
+PERFILES_GENERO: dict[str, dict[str, object]] = {
+    "acustico_folk": {
+        "energia_ideal": 0.35,
+        "valencia_ideal": 0.55,
+        "palabras_tema": (
+            "tutorial", "vlog", "guitarra", "acustico", "calma",
+            "historia", "estudiar", "cafe", "acoustic", "folk", "cantautor",
+        ),
+    },
+    "electronica_dance": {
+        "energia_ideal": 0.88,
+        "valencia_ideal": 0.72,
+        "palabras_tema": (
+            "fitness", "gym", "rutina", "fiesta", "gaming", "rapido",
+            "baile", "tech", "electronica", "electronic", "dance", "edm",
+            "house", "techno", "dj",
+        ),
+    },
+    "hip_hop_rap": {
+        "energia_ideal": 0.75,
+        "valencia_ideal": 0.52,
+        "palabras_tema": (
+            "rap", "beat", "calle", "freestyle", "deporte",
+            "hip hop", "hip-hop", "trap",
+        ),
+    },
+    "indie_alternativo": {
+        "energia_ideal": 0.55,
+        "valencia_ideal": 0.50,
+        "palabras_tema": (
+            "indie", "alternativo", "alternative", "viaje", "diario", "estetica",
+        ),
+    },
+    "jazz_clasica": {
+        "energia_ideal": 0.25,
+        "valencia_ideal": 0.52,
+        "palabras_tema": (
+            "arte", "lectura", "cocina", "elegante", "paisaje",
+            "jazz", "clasica", "classical", "piano", "instrumental", "orquesta",
+        ),
+    },
+    "latino_reggaeton": {
+        "energia_ideal": 0.80,
+        "valencia_ideal": 0.82,
+        "palabras_tema": (
+            "fiesta", "baile", "verano", "trend", "pareja", "urbano",
+            "latino", "reggaeton", "salsa", "bachata",
+        ),
+    },
+    "metal_punk": {
+        "energia_ideal": 0.95,
+        "valencia_ideal": 0.28,
+        "palabras_tema": ("metal", "punk", "heavy", "hardcore", "extremo"),
+    },
+    "otros": {
+        "energia_ideal": 0.55,
+        "valencia_ideal": 0.55,
+        "palabras_tema": (),
+    },
+    "pop": {
+        "energia_ideal": 0.68,
+        "valencia_ideal": 0.72,
+        "palabras_tema": (
+            "producto", "review", "haul", "moda", "belleza", "oferta",
+            "lanzamiento", "viral", "pop", "hit", "single",
+        ),
+    },
+    "r_and_b_soul": {
+        "energia_ideal": 0.48,
+        "valencia_ideal": 0.56,
+        "palabras_tema": ("r&b", "rnb", "soul", "groove", "noche", "estilo"),
+    },
+    "rock": {
+        "energia_ideal": 0.82,
+        "valencia_ideal": 0.50,
+        "palabras_tema": ("guitarra", "banda", "concierto", "rock", "energia", "bateria"),
+    },
+}
+
+_BONO_POPULARIDAD_CATALOGO: dict[str, float] = {
+    "pop": 0.05,
+    "latino_reggaeton": 0.05,
+    "electronica_dance": 0.04,
+    "rock": 0.04,
+    "hip_hop_rap": 0.03,
+    "acustico_folk": 0.02,
+    "indie_alternativo": 0.02,
+    "r_and_b_soul": 0.01,
+    "jazz_clasica": 0.01,
+    "metal_punk": 0.0,
+    "otros": 0.0,
+}
+
+
+def sugerir_genero_musical_optimo(
+    genero_actual: str,
+    texto: str | None = None,
+    metricas_texto: dict[str, float] | None = None,
+    imagen: str | Path | bytes | None = None,
+    metricas_imagen: dict[str, float] | None = None,
+    pares_coherencia: dict[str, float] | None = None,
+    score_audio: float | None = None,
+    tiene_audio: bool = True,
+) -> dict[str, object]:
+    """Evalua afinidad tono-genero y sugiere cambio si la pista actual no encaja."""
+    genero_norm = str(genero_actual or "otros").strip().lower()
+    if genero_norm not in PERFILES_GENERO:
+        genero_norm = "otros"
+
+    texto_limpio = str(texto or "").strip()
+    texto_min = texto_limpio.lower()
+
+    energias: list[float] = []
+    valencias: list[float] = []
+    if texto_limpio:
+        e_txt, v_txt = _energia_sentimiento_texto(texto_limpio, metricas_texto)
+        energias.append(e_txt)
+        valencias.append(v_txt)
+
+    if metricas_imagen:
+        e_img, t_img = _energia_temperatura_imagen(None, metricas_imagen)
+        energias.append(e_img)
+        valencias.append(t_img)
+    elif imagen is not None:
+        try:
+            img_pil = _abrir_imagen_pil(imagen)
+            e_img, t_img = _energia_temperatura_imagen(img_pil, None)
+            energias.append(e_img)
+            valencias.append(t_img)
+        except (OSError, TypeError, ValueError):
+            pass
+
+    energia_obj = float(sum(energias) / len(energias)) if energias else 0.55
+    valencia_obj = float(sum(valencias) / len(valencias)) if valencias else 0.55
+
+    afinidades: dict[str, float] = {}
+    for gen, perfil in PERFILES_GENERO.items():
+        palabras = tuple(perfil.get("palabras_tema", ()))  # type: ignore[arg-type]
+        coincidencias = sum(1 for palabra in palabras if str(palabra) in texto_min) if texto_min else 0
+        bono_palabras = 0.15 * min(coincidencias, 2)
+        e_ideal = float(perfil["energia_ideal"])  # type: ignore[arg-type]
+        v_ideal = float(perfil["valencia_ideal"])  # type: ignore[arg-type]
+        sim_tono = 1.0 - (0.6 * abs(energia_obj - e_ideal) + 0.4 * abs(valencia_obj - v_ideal))
+        bono_pop = _BONO_POPULARIDAD_CATALOGO.get(gen, 0.0)
+        afinidades[gen] = bono_palabras + sim_tono + bono_pop
+
+    alternativas = [g for g in PERFILES_GENERO if g != genero_norm]
+    mejor_g = max(alternativas, key=lambda g: afinidades[g])
+
+    audio_texto = (
+        float(pares_coherencia["audio_texto"])
+        if pares_coherencia and pares_coherencia.get("audio_texto") is not None
+        else None
+    )
+    audio_imagen = (
+        float(pares_coherencia["audio_imagen"])
+        if pares_coherencia and pares_coherencia.get("audio_imagen") is not None
+        else None
+    )
+    baja_afinidad = (
+        (audio_texto is not None and audio_texto < 0.55)
+        or (audio_imagen is not None and audio_imagen < 0.55)
+        or (score_audio is not None and float(score_audio) < 60.0)
+    )
+    supera_margen = (afinidades[mejor_g] - afinidades[genero_norm]) >= 0.12
+    cambio_recomendado = bool(tiene_audio and baja_afinidad and mejor_g != genero_norm and supera_margen)
+
+    motivo = (
+        f"El estilo {ETIQUETAS_GENERO[mejor_g]} encaja mejor con el tono de tu publicacion "
+        f"y suele rendir mejor que {ETIQUETAS_GENERO[genero_norm]} en este formato."
+        if cambio_recomendado
+        else ""
+    )
+    return {
+        "cambio_recomendado": cambio_recomendado,
+        "genero_actual": genero_norm,
+        "genero_sugerido": mejor_g,
+        "motivo": motivo,
+    }
 
 
 def _normalizar_genero_catalogo(raw: str) -> str:
