@@ -775,12 +775,17 @@ def _extraer_datos_obligatorios(borrador: str) -> list[str]:
     return encontrados
 
 
-def _copy_valido(titulo: str, descripcion: str, datos_obligatorios: list[str]) -> bool:
+def _copy_valido(
+    titulo: str,
+    descripcion: str,
+    datos_obligatorios: list[str],
+    min_hashtags: int = 3,
+) -> bool:
     texto_completo = f"{titulo}\n{descripcion}"
     texto_lower = texto_completo.lower()
     if any(frase in texto_lower for frase in _FRASES_META_COPYWRITING):
         return False
-    if len(re.findall(r"#\w+", descripcion)) < 3:
+    if len(re.findall(r"#\w+", descripcion)) < min_hashtags:
         return False
     texto_sin_espacios = re.sub(r"\s+", "", texto_lower)
     for dato in datos_obligatorios:
@@ -805,13 +810,36 @@ def _respaldo_copywriting(
     base_texto: str,
     plataforma: str,
     genero: str,
+    instrucciones_extra: list[str] | None = None,
 ) -> tuple[str, str]:
     texto_limpio = PATRON_EMOJIS.sub("", base_texto).strip()
     primera_linea = texto_limpio.splitlines()[0].strip() if texto_limpio else "Descubre lo nuevo de esta publicacion"
     titulo = primera_linea[:77].rstrip(" .,;:") + "..." if len(primera_linea) > 80 else primera_linea
 
-    etiquetas = " ".join(_hashtags_respaldo(plataforma, genero))
+    etiquetas_lista = list(_hashtags_respaldo(plataforma, genero))
     llamado_accion = "Cuentanos que opinas en los comentarios y guarda esta publicacion."
+
+    if instrucciones_extra:
+        resumen_instr = " ".join(instrucciones_extra).lower()
+        cuerpo = texto_limpio
+        if "acorta" in resumen_instr:
+            cuerpo = primera_linea
+            llamado_accion = "Cuentanos que opinas en los comentarios."
+        elif "amplia" in resumen_instr:
+            cuerpo = (
+                f"{texto_limpio}. En este video compartimos detalles practicos, contexto completo "
+                "y puntos clave para aprovechar mejor el contenido."
+            )
+
+        if "reduce los hashtags" in resumen_instr or "0-2" in resumen_instr:
+            etiquetas_lista = [] if plataforma == "youtube" else etiquetas_lista[:2]
+
+        partes = [cuerpo, llamado_accion]
+        if etiquetas_lista:
+            partes.append(" ".join(etiquetas_lista))
+        return titulo, "\n\n".join(partes)
+
+    etiquetas = " ".join(etiquetas_lista)
     descripcion = f"{texto_limpio}\n\n{llamado_accion}\n{etiquetas}"
     return titulo, descripcion
 
@@ -840,6 +868,8 @@ def generar_ejemplo_descripcion(
     host: str | None = None,
     modelo: str | None = None,
     timeout_sec: float = settings.OLLAMA_TIMEOUT_SEC,
+    instrucciones_extra: list[str] | None = None,
+    permitir_pocos_hashtags: bool = False,
 ) -> dict[str, object]:
     """Genera un titulo/gancho y una descripcion optimizada a partir del borrador o titulo de pista."""
     modelo_uso = modelo or settings.OLLAMA_MODEL
@@ -862,6 +892,11 @@ def generar_ejemplo_descripcion(
     genero = str(reporte.get("genero_musical") or "").strip()
     datos_obligatorios = _extraer_datos_obligatorios(base_texto)
     enfoque_editorial = _extraer_directivas_editoriales(recomendaciones, plataforma)
+    ajustes_correctivos = [
+        str(item).strip()
+        for item in (instrucciones_extra or [])
+        if isinstance(item, str) and item.strip()
+    ]
 
     entrada: dict[str, object] = {
         "plataforma": plataforma,
@@ -871,6 +906,15 @@ def generar_ejemplo_descripcion(
         "guia_plataforma": _GUIAS_PLATAFORMA_COPY.get(plataforma, _GUIAS_PLATAFORMA_COPY["youtube"]),
         "enfoque_editorial": enfoque_editorial,
     }
+    if ajustes_correctivos:
+        entrada["ajustes_correctivos"] = ajustes_correctivos
+
+    regla_correctiva = ""
+    if ajustes_correctivos:
+        regla_correctiva = (
+            "8. Prioridad maxima a `ajustes_correctivos`: si pide reducir hashtags a 0-2 "
+            "o ajustar la longitud del texto, obedece esa restriccion por encima de la regla 5.\n"
+        )
 
     prompt_sistema = (
         "Eres un redactor experto en crecimiento organico para YouTube, TikTok e Instagram. Redactas textos listos para publicar tanto para creadores de contenido normal (tutoriales, musica, vlogs, opinion, entretenimiento, lifestyle) como para anuncios o ventas.\n\n"
@@ -885,7 +929,8 @@ def generar_ejemplo_descripcion(
         "4. `titulo_o_gancho`: debe mejorar claramente el borrador original con una frase llamativa y directa; nunca copies el borrador identico palabra por palabra.\n"
         "5. `descripcion_optimizada`: sigue `guia_plataforma` e incluye un llamado a la accion natural (comentar, guardar, suscribirse o escribir segun el caso) seguido de un salto de linea y un bloque de 4 a 6 hashtags estrategicos bien escritos (combinando tema especifico, categoria y audiencia en la plataforma). En YouTube usa 3 a 4 hashtags; en Instagram y TikTok usa 4 a 6 hashtags.\n"
         "6. Prohibido usar emojis y prohibido escribir meta-frases de plantilla como \"gancho impactante\", \"descripcion atractiva\" o \"llamado a la accion\".\n"
-        "7. Respeta el clima, ambiente y tono real del borrador y la foto; prohibido inventar elementos contradictorios (como estrellas o ambiente festivo de baile en una escena lluviosa o tranquila).\n\n"
+        "7. Respeta el clima, ambiente y tono real del borrador y la foto; prohibido inventar elementos contradictorios (como estrellas o ambiente festivo de baile en una escena lluviosa o tranquila).\n"
+        f"{regla_correctiva}\n"
         "Ejemplo 1 (publicacion organica normal - TikTok/Instagram):\n"
         "Entrada: {\"plataforma\": \"tiktok\", \"borrador_usuario\": \"Probando un cover en acustico despues de clases, que les parece?\", \"datos_obligatorios\": [], \"genero_musical\": \"acustico_folk\", \"guia_plataforma\": \"Gancho corto de 1 linea + caption agil de 2-3 lineas con pregunta directa y 4 a 6 hashtags de nicho y alcance.\"}\n"
         "Salida: {\"titulo_o_gancho\": \"Asi suena este cover acustico grabado apenas sali de clases\", \"descripcion_optimizada\": \"Despues de un dia largo de estudio, nada mejor que agarrar la guitarra y sacar esta version en acustico sin filtros.\\n\\n¿Que otra cancion te gustaria escuchar en el proximo video? Dejala en los comentarios y guarda este clip si te gusto.\\n\\n#CoverAcustico #MusicaEnVivo #GuitarraAcustica #MusicosEnTikTok #TalentoMusical\"}\n\n"
@@ -906,6 +951,8 @@ def generar_ejemplo_descripcion(
         num_predict=520,
     )
 
+    # En reintentos correctivos se permite bajar de 3 hashtags (por ejemplo, YouTube penaliza su exceso)
+    min_tags = 0 if (permitir_pocos_hashtags or ajustes_correctivos) else 3
     try:
         datos = _peticion_json(f"{base}/api/chat", cuerpo, timeout_sec)
         contenido = str(datos.get("message", {}).get("content", "")).strip()
@@ -913,7 +960,12 @@ def generar_ejemplo_descripcion(
         if isinstance(carga, dict):
             titulo = PATRON_EMOJIS.sub("", str(carga.get("titulo_o_gancho", ""))).strip()
             descripcion = PATRON_EMOJIS.sub("", str(carga.get("descripcion_optimizada", ""))).strip()
-            if titulo and descripcion and _copy_valido(titulo, descripcion, datos_obligatorios):
+            if titulo and descripcion and _copy_valido(
+                titulo,
+                descripcion,
+                datos_obligatorios,
+                min_hashtags=min_tags,
+            ):
                 return {
                     "exito": True,
                     "origen": "ollama",
@@ -927,7 +979,12 @@ def generar_ejemplo_descripcion(
     except (urllib.error.HTTPError, urllib.error.URLError, socket.timeout, TimeoutError, json.JSONDecodeError, TypeError, ValueError, OSError) as err:
         motivo = f"Servidor Ollama fuera de linea o sin respuesta ({err})."
 
-    titulo_respaldo, descripcion_respaldo = _respaldo_copywriting(base_texto, plataforma, genero)
+    titulo_respaldo, descripcion_respaldo = _respaldo_copywriting(
+        base_texto,
+        plataforma,
+        genero,
+        instrucciones_extra=ajustes_correctivos or None,
+    )
     return {
         "exito": True,
         "origen": "respaldo_determinista",
@@ -937,6 +994,215 @@ def generar_ejemplo_descripcion(
         "descripcion_optimizada": descripcion_respaldo,
         "aviso": f"Ollama no disponible; se genero una plantilla base de respaldo. {motivo}",
     }
+
+
+def _extraer_score_texto(reporte: dict[str, object]) -> float | None:
+    desglose = reporte.get("desglose_modalidades")
+    if isinstance(desglose, dict):
+        bloque_texto = desglose.get("texto")
+        if isinstance(bloque_texto, dict) and bloque_texto.get("score") is not None:
+            return round(float(bloque_texto["score"]), 1)
+    return None
+
+
+def _combinar_copy(titulo: str, descripcion: str) -> str:
+    titulo_limpio = titulo.strip()
+    desc_limpia = descripcion.strip()
+    if not titulo_limpio:
+        return desc_limpia
+    if not desc_limpia:
+        return titulo_limpio
+    if desc_limpia.lower().startswith(titulo_limpio.lower()):
+        return desc_limpia
+    return f"{titulo_limpio}\n{desc_limpia}"
+
+
+def _diagnosticar_retroceso_texto(
+    reporte_despues: dict[str, object],
+    texto_candidato: str,
+    plataforma: str,
+) -> list[str]:
+    ajustes: list[str] = []
+    top_mejorar = list(reporte_despues.get("top_mejorar") or [])  # type: ignore[arg-type]
+
+    for item in top_mejorar:
+        if not isinstance(item, dict):
+            continue
+        variable = str(item.get("variable", "")).strip()
+        estado = str(item.get("estado", "")).strip()
+
+        if variable in ("num_hashtags", "ratio_hashtags_palabra"):
+            if estado == "por_encima":
+                if plataforma == "youtube":
+                    ajustes.append("Reduce los hashtags a 0-2 en YouTube.")
+                else:
+                    ajustes.append("Reduce los hashtags a maximo 2 o 3 etiquetas relevantes.")
+            elif estado == "por_debajo":
+                ajustes.append("Agrega entre 2 y 4 hashtags especificos del tema.")
+        elif variable in ("num_palabras", "num_caracteres"):
+            if estado == "por_encima":
+                ajustes.append("Acorta la longitud del texto para acercarla al rango ideal de la plataforma.")
+            elif estado == "por_debajo":
+                ajustes.append("Amplia la longitud del texto con detalles concretos y contexto util.")
+        elif variable == "longitud_gancho_50":
+            ajustes.append("Escribe una primera linea mas completa de al menos 50 caracteres.")
+        elif variable == "densidad_lexica":
+            if estado == "por_debajo":
+                ajustes.append("Evita repetir palabras y usa terminos mas concretos.")
+            else:
+                ajustes.append("Usa un lenguaje mas directo sin recargar el texto.")
+        elif variable == "ratio_mayusculas":
+            ajustes.append("Evita palabras completas en mayusculas.")
+        elif variable in ("tiene_cta_texto", "num_signos_pregunta"):
+            ajustes.append("Cierra con una pregunta directa o llamado claro a comentar.")
+
+    n_hashtags = len(re.findall(r"#\w+", texto_candidato))
+    if plataforma == "youtube" and n_hashtags > 2:
+        nota_yt = "Reduce los hashtags a 0-2 en YouTube."
+        if nota_yt not in ajustes:
+            ajustes.insert(0, nota_yt)
+
+    if not ajustes:
+        ajustes.append("Ajusta la longitud del texto y la cantidad de hashtags al rango ideal de la plataforma.")
+
+    unicos: list[str] = []
+    for instruccion in ajustes:
+        if instruccion not in unicos:
+            unicos.append(instruccion)
+        if len(unicos) >= 3:
+            break
+    return unicos
+
+
+def generar_y_validar_descripcion(
+    reporte: dict[str, object],
+    recomendaciones: list[str],
+    motor: object,
+    modelo: str | None = None,
+    host: str | None = None,
+    intentos: int = 2,
+    timeout_sec: float = settings.OLLAMA_TIMEOUT_SEC,
+) -> dict[str, object]:
+    """Genera candidatos de copywriting y los re-evalua con el motor para evitar caidas de score."""
+    plataforma = str(reporte.get("plataforma", "youtube")).strip().lower()
+    diag_horario = reporte.get("diagnostico_horario")
+    hora_publicacion = (
+        int(diag_horario.get("hora_actual", 18))  # type: ignore[arg-type]
+        if isinstance(diag_horario, dict) and diag_horario.get("hora_actual") is not None
+        else 18
+    )
+
+    texto_original = str(reporte.get("texto_usuario") or "").strip()
+    titulo_pista = str(reporte.get("titulo_pista") or "").strip()
+    if not texto_original and not titulo_pista:
+        return {
+            "exito": False,
+            "origen": "omitido",
+            "ollama_disponible": False,
+            "modelo": modelo or settings.OLLAMA_MODEL,
+            "titulo_o_gancho": "",
+            "descripcion_optimizada": "",
+            "aviso": "",
+            "score_texto_actual": None,
+            "score_texto_proyectado": None,
+            "delta_score_texto": 0.0,
+            "mejora_verificada": False,
+            "intentos_realizados": 0,
+            "ajustes_aplicados": [],
+        }
+
+    score_actual = _extraer_score_texto(reporte)
+    if score_actual is None and texto_original:
+        rep_orig = motor.predecir(  # type: ignore[attr-defined]
+            plataforma=plataforma,
+            texto=texto_original,
+            hora_publicacion=hora_publicacion,
+        )
+        score_actual = _extraer_score_texto(rep_orig)
+        if score_actual is None and rep_orig.get("score_global") is not None:
+            score_actual = round(float(rep_orig["score_global"]), 1)
+
+    total_intentos = max(1, int(intentos))
+    mejor_candidato: dict[str, object] | None = None
+    mejor_score = -1.0
+    ajustes_pendientes: list[str] = []
+    ajustes_ganadores: list[str] = []
+    intentos_realizados = 0
+
+    for idx_intento in range(total_intentos):
+        intentos_realizados = idx_intento + 1
+        es_reintento = idx_intento > 0
+        candidato = generar_ejemplo_descripcion(
+            reporte=reporte,
+            recomendaciones=recomendaciones,
+            host=host,
+            modelo=modelo,
+            timeout_sec=timeout_sec,
+            instrucciones_extra=ajustes_pendientes if es_reintento else None,
+            permitir_pocos_hashtags=es_reintento,
+        )
+        if not candidato.get("exito"):
+            continue
+
+        texto_candidato = _combinar_copy(
+            str(candidato.get("titulo_o_gancho", "")),
+            str(candidato.get("descripcion_optimizada", "")),
+        )
+        if not texto_candidato:
+            continue
+
+        rep_cand = motor.predecir(  # type: ignore[attr-defined]
+            plataforma=plataforma,
+            texto=texto_candidato,
+            hora_publicacion=hora_publicacion,
+        )
+        score_cand = _extraer_score_texto(rep_cand)
+        if score_cand is None and rep_cand.get("score_global") is not None:
+            score_cand = round(float(rep_cand["score_global"]), 1)
+        if score_cand is None:
+            continue
+
+        if mejor_candidato is None or score_cand > mejor_score:
+            mejor_candidato = dict(candidato)
+            mejor_score = score_cand
+            ajustes_ganadores = list(ajustes_pendientes)
+
+        if score_actual is None or score_cand > score_actual:
+            break
+
+        if idx_intento + 1 < total_intentos:
+            ajustes_pendientes = _diagnosticar_retroceso_texto(
+                reporte_despues=rep_cand,
+                texto_candidato=texto_candidato,
+                plataforma=plataforma,
+            )
+
+    if mejor_candidato is None:
+        return {
+            "exito": False,
+            "origen": "omitido",
+            "ollama_disponible": False,
+            "modelo": modelo or settings.OLLAMA_MODEL,
+            "titulo_o_gancho": "",
+            "descripcion_optimizada": "",
+            "aviso": "",
+            "score_texto_actual": score_actual,
+            "score_texto_proyectado": None,
+            "delta_score_texto": 0.0,
+            "mejora_verificada": False,
+            "intentos_realizados": intentos_realizados,
+            "ajustes_aplicados": [],
+        }
+
+    score_proyectado = round(mejor_score, 1)
+    delta = round(score_proyectado - score_actual, 1) if score_actual is not None else 0.0
+    mejor_candidato["score_texto_actual"] = score_actual
+    mejor_candidato["score_texto_proyectado"] = score_proyectado
+    mejor_candidato["delta_score_texto"] = delta
+    mejor_candidato["mejora_verificada"] = bool(score_actual is not None and delta > 0.0)
+    mejor_candidato["intentos_realizados"] = intentos_realizados
+    mejor_candidato["ajustes_aplicados"] = ajustes_ganadores
+    return mejor_candidato
 
 
 ESQUEMA_PROMPT_IMAGEN_OLLAMA: dict[str, object] = {

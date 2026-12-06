@@ -14,9 +14,9 @@ import streamlit as st
 
 from config import settings
 from src.inferencia.asesor_ollama import (
-    generar_ejemplo_descripcion,
     generar_prompt_imagen,
     generar_recomendaciones_asesor,
+    generar_y_validar_descripcion,
     normalizar_host_ollama,
     verificar_estado_ollama,
 )
@@ -370,11 +370,13 @@ def main() -> None:
             modelo=modelo_seleccionado,
         )
         recomendaciones_lista = list(asesoria.get("recomendaciones", []))  # type: ignore[arg-type]
-        ejemplo_copy = generar_ejemplo_descripcion(
+        ejemplo_copy = generar_y_validar_descripcion(
             reporte,
             recomendaciones_lista,
-            host=host_inferencia,
+            motor=motor,
             modelo=modelo_seleccionado,
+            host=host_inferencia,
+            intentos=2,
         )
         prompt_portada = generar_prompt_imagen(
             reporte,
@@ -445,6 +447,21 @@ def main() -> None:
 
     if ejemplo_copy.get("exito"):
         st.subheader("Ejemplo de descripcion optimizada (lista para copiar)")
+        score_txt_act = ejemplo_copy.get("score_texto_actual")
+        score_txt_proy = ejemplo_copy.get("score_texto_proyectado")
+        delta_txt = float(ejemplo_copy.get("delta_score_texto") or 0.0)
+        if score_txt_act is not None and score_txt_proy is not None:
+            if delta_txt > 0.0:
+                st.success(
+                    f"Score Texto: {float(score_txt_act):.1f} -> {float(score_txt_proy):.1f} (+{delta_txt:.1f} pts)"
+                )
+            else:
+                st.info(
+                    f"Score Texto: {float(score_txt_act):.1f} -> {float(score_txt_proy):.1f} ({delta_txt:+.1f} pts). "
+                    "El texto original ya esta optimizado; usa esta propuesta solo como referencia opcional."
+                )
+        elif score_txt_proy is not None:
+            st.info(f"Score Texto proyectado: {float(score_txt_proy):.1f} / 100")
         if ejemplo_copy.get("aviso"):
             st.caption(f"Plantilla base local ({ejemplo_copy['modelo']}).")
         st.caption("Gancho o titulo sugerido")
