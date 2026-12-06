@@ -199,4 +199,17 @@ def test_notebook_colab_json_valido():
     assert ruta_nb.exists()
     contenido = json.loads(ruta_nb.read_text(encoding="utf-8"))
     assert contenido["nbformat"] == 4
-    assert len(contenido["cells"]) >= 6
+    celdas_codigo = [c for c in contenido["cells"] if c.get("cell_type") == "code"]
+    assert len(celdas_codigo) >= 4
+
+    texto_codigo = "\n".join("".join(c.get("source", [])) for c in celdas_codigo)
+    assert 'drive.mount("/content/drive")' in texto_codigo
+    assert "Proyecto-IA-Predictor-Viralidad.git" in texto_codigo
+    assert "curvas_entrenamiento.png" in texto_codigo
+    assert "reporte_experimento.json" in texto_codigo
+
+    ruta_bitacora = Path("modelos_guardados/bitacora_experimentos_colab.json")
+    assert ruta_bitacora.exists()
+    bitacora = json.loads(ruta_bitacora.read_text(encoding="utf-8"))
+    assert bitacora["experimento"] == "rl_viralidad"
+    assert isinstance(bitacora["iteraciones"], list)

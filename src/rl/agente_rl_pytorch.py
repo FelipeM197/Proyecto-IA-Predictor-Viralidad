@@ -252,15 +252,23 @@ def entrenar_agente_rl(
     dispositivo: str | torch.device | None = None,
     ruta_guardado: str | Path | None = RUTA_PESOS_DEFECTO,
     tamano_lote: int = 64,
+    tasa_aprendizaje: float = 1e-3,
+    gamma: float = 0.95,
+    tau: float = 0.02,
+    epsilon_min: float = 0.05,
     silencioso: bool = False,
 ) -> tuple[AgenteDuelingDQN, dict[str, list[float]]]:
     """Entrena el agente Dueling Double DQN y exporta el checkpoint .pt."""
     _fijar_semillas(semilla)
     entorno = EntornoViralidadGym(max_pasos=3, semilla=semilla)
-    decaimiento = max(0.95, (0.05 / 1.0) ** (1.0 / max(int(episodios * 0.78), 1)))
+    decaimiento = max(0.95, (epsilon_min / 1.0) ** (1.0 / max(int(episodios * 0.78), 1)))
     agente = AgenteDuelingDQN(
         dim_estado=DIM_ESTADO,
         num_acciones=NUM_ACCIONES,
+        tasa_aprendizaje=tasa_aprendizaje,
+        gamma=gamma,
+        tau=tau,
+        epsilon_min=epsilon_min,
         decaimiento_epsilon=decaimiento,
         dispositivo=dispositivo,
     )

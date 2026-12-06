@@ -1,0 +1,13 @@
+{
+  "experimento": "rl_viralidad",
+  "repositorio": "https://github.com/FelipeM197/Proyecto-IA-Predictor-Viralidad.git",
+  "notebook": "notebooks/colab_entrenamiento_rl_viralidad.ipynb",
+  "carpeta_drive": "Proyecto_IA_Colab/rl_viralidad",
+  "metas_exito": {
+    "delta_score_promedio_min": 10.0,
+    "pct_episodios_mejorados_min": 80.0,
+    "curva_recompensa_creciente": true,
+    "perdida_td_estable": true
+  },
+  "iteraciones": []
+}
