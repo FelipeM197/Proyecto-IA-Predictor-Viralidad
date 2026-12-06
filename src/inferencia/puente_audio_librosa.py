@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -13,6 +14,45 @@ import numpy as np
 from config import settings
 
 _DETECTOR_GENERO_CACHE: dict[str, object] | None = None
+_CALIBRADOR_AUDIO_CACHE: dict[str, object] | None = None
+_CALIBRADOR_AUDIO_CARGADO: bool = False
+
+
+def _cargar_calibrador_audio(ruta: Path | None = None) -> dict[str, object] | None:
+    global _CALIBRADOR_AUDIO_CACHE, _CALIBRADOR_AUDIO_CARGADO
+    if ruta is None and _CALIBRADOR_AUDIO_CARGADO:
+        return _CALIBRADOR_AUDIO_CACHE
+    ruta_objetivo = ruta or (settings.MODELOS_DIR / "calibrador_audio_librosa.json")
+    if not ruta_objetivo.is_file():
+        if ruta is None:
+            _CALIBRADOR_AUDIO_CACHE = None
+            _CALIBRADOR_AUDIO_CARGADO = True
+        return None
+    try:
+        datos = json.loads(ruta_objetivo.read_text(encoding="utf-8"))
+        parametros = datos.get("parametros") if isinstance(datos, dict) else None
+        resultado = datos if isinstance(parametros, dict) else None
+    except (OSError, ValueError, TypeError):
+        resultado = None
+    if ruta is None:
+        _CALIBRADOR_AUDIO_CACHE = resultado
+        _CALIBRADOR_AUDIO_CARGADO = True
+    return resultado
+
+
+def _aplicar_calibracion_afin(
+    valor: float,
+    variable: str,
+    parametros: dict[str, dict[str, float]] | None,
+) -> float:
+    if not parametros or variable not in parametros:
+        return float(valor)
+    cfg = parametros[variable]
+    pendiente = float(cfg.get("pendiente", 1.0))
+    sesgo = float(cfg.get("sesgo", 0.0))
+    minimo = float(cfg.get("minimo", -1e9))
+    maximo = float(cfg.get("maximo", 1e9))
+    return float(np.clip(pendiente * float(valor) + sesgo, minimo, maximo))
 
 
 def _cargar_detector_genero() -> dict[str, object] | None:
@@ -178,10 +218,16 @@ def extraer_caracteristicas_audio(
     if duracion_real_sec < 60.0:
         # Neutraliza duracion en clips cortos usando mediana de entrenamiento para no castigar Reels/Shorts
         duracion_ms = 205000.0
-        duracion_log = float(np.log1p(205.0))
     else:
         duracion_ms = duracion_real_sec * 1000.0
-        duracion_log = float(np.log1p(max(duracion_real_sec, 0.0)))
+    duracion_log = float(np.log1p(max(duracion_ms, 0.0)))
+
+    calibrador = _cargar_calibrador_audio()
+    params_cal: dict[str, dict[str, float]] | None = (
+        calibrador.get("parametros")  # type: ignore[assignment]
+        if isinstance(calibrador, dict)
+        else None
+    )
 
     n_fft = settings.N_FFT
     hop = settings.HOP_LENGTH
@@ -190,8 +236,9 @@ def extraer_caracteristicas_audio(
     rms_media = float(np.mean(rms_frames)) if rms_frames.size else 0.0
     rms_std = float(np.std(rms_frames)) if rms_frames.size else 0.0
     rms_val = float(np.sqrt(np.mean(rms_frames**2))) + 1e-9 if rms_frames.size else 1e-9
-    # Compensacion de cresta (+3 dB) sobre tramo activo para alinear a escala Spotify
-    loudness = float(np.clip(20.0 * np.log10(rms_val) + 3.0, -60.0, 0.0))
+    # Compensacion de cresta (+3 dB) y calibracion afin acotada para alinear a escala Spotify/TikTok
+    loudness_crudo = float(np.clip(20.0 * np.log10(rms_val) + 3.0, -60.0, 0.0))
+    loudness = _aplicar_calibracion_afin(loudness_crudo, "loudness", params_cal)
     loudness_norm = float(np.clip((loudness + 20.0) / 17.0, 0.0, 1.0))
 
     y_harm, y_perc = librosa.effects.hpss(y_activa)
@@ -220,20 +267,24 @@ def extraer_caracteristicas_audio(
     if not np.isfinite(tempo) or tempo <= 0.0:
         tempo = 120.0
     tempo = float(np.clip(tempo, 40.0, 220.0))
+    tempo = _aplicar_calibracion_afin(tempo, "tempo", params_cal)
 
     nyquist = max(sr / 2.0, 1.0)
     centroide_norm = float(np.clip(centroide_medio / (nyquist * 0.45), 0.0, 1.0))
     rolloff_norm = float(np.clip(rolloff_medio / (nyquist * 0.85), 0.0, 1.0))
 
-    energy = float(np.clip(0.55 * loudness_norm + 0.25 * ratio_percusivo + 0.20 * centroide_norm, 0.0, 1.0))
+    energy_crudo = float(np.clip(0.55 * loudness_norm + 0.25 * ratio_percusivo + 0.20 * centroide_norm, 0.0, 1.0))
+    energy = _aplicar_calibracion_afin(energy_crudo, "energy", params_cal)
 
     media_onset = float(np.mean(envolvente_onset)) if envolvente_onset.size else 0.0
     std_onset = float(np.std(envolvente_onset)) if envolvente_onset.size else 0.0
     estabilidad_pulso = float(np.clip(1.0 - (std_onset / (media_onset + std_onset + 1e-6)), 0.0, 1.0))
     ajuste_tempo_bailable = float(np.exp(-((tempo - 118.0) / 48.0) ** 2))
-    danceability = float(np.clip(0.55 * estabilidad_pulso + 0.45 * ajuste_tempo_bailable, 0.0, 1.0))
+    danceability_crudo = float(np.clip(0.55 * estabilidad_pulso + 0.45 * ajuste_tempo_bailable, 0.0, 1.0))
+    danceability = _aplicar_calibracion_afin(danceability_crudo, "danceability", params_cal)
 
-    acousticness = float(np.clip(1.0 - (0.55 * min(planitud_media * 4.0, 1.0) + 0.45 * rolloff_norm), 0.0, 1.0))
+    acousticness_crudo = float(np.clip(1.0 - (0.55 * min(planitud_media * 4.0, 1.0) + 0.45 * rolloff_norm), 0.0, 1.0))
+    acousticness = _aplicar_calibracion_afin(acousticness_crudo, "acousticness", params_cal)
 
     mascara_voz = (frecuencias >= 300.0) & (frecuencias <= 3400.0)
     if chroma.ndim == 2 and chroma.shape[1] >= 2:
@@ -252,7 +303,8 @@ def extraer_caracteristicas_audio(
         mod_vocal = 0.0
     zcr_norm = float(np.clip(zcr_media / 0.18, 0.0, 1.0))
     raw_speech = float(np.clip(0.35 * zcr_norm + 0.40 * inestabilidad_tonal + 0.25 * mod_vocal, 0.0, 1.0))
-    speechiness = float(np.clip(raw_speech**2.2, 0.01, 0.96))
+    speechiness_crudo = float(np.clip(raw_speech**2.2, 0.01, 0.96))
+    speechiness = _aplicar_calibracion_afin(speechiness_crudo, "speechiness", params_cal)
 
     espectro_harm = np.abs(librosa.stft(y=y_harm, n_fft=n_fft, hop_length=hop))
     banda_harm = espectro_harm[mascara_voz, :] if np.any(mascara_voz) else espectro_harm
@@ -263,19 +315,21 @@ def extraer_caracteristicas_audio(
     else:
         variabilidad_vocal = 0.0
     # Decaimiento exponencial: alta variabilidad en banda armonica vocal implica presencia de voz
-    instrumentalness = float(np.clip(np.exp(-variabilidad_vocal / 0.12), 0.0, 0.99))
+    instrumentalness_crudo = float(np.clip(np.exp(-variabilidad_vocal / 0.12), 0.0, 0.99))
+    instrumentalness = _aplicar_calibracion_afin(instrumentalness_crudo, "instrumentalness", params_cal)
 
     cv_rms = rms_std / (rms_media + 1e-6)
     liveness = float(np.clip(cv_rms / 1.5, 0.0, 1.0))
 
     concentracion_chroma = float(np.max(chroma_media) / (np.mean(chroma_media) + 1e-6)) if np.sum(chroma_media) > 0 else 1.0
     brillo_armonico = float(np.clip(0.60 * centroide_norm + 0.40 * min(concentracion_chroma / 4.0, 1.0), 0.0, 1.0))
-    valence = float(np.clip(0.75 * brillo_armonico + 0.25 * float(mode), 0.0, 1.0))
+    valence_crudo = float(np.clip(0.75 * brillo_armonico + 0.25 * float(mode), 0.0, 1.0))
+    valence = _aplicar_calibracion_afin(valence_crudo, "valence", params_cal)
 
-    indice_impacto = float(energy * loudness_norm)
-    densidad_ritmica = float((tempo / 200.0) * danceability)
+    indice_impacto = float(energy * (loudness + 60.0) / 60.0)
+    densidad_ritmica = float(danceability * (tempo / 120.0))
     contraste_emocional = float(valence * energy)
-    ratio_voz_acustica = float(speechiness / (acousticness + 1e-4))
+    ratio_voz_acustica = float(speechiness / (acousticness + 0.05))
 
     caracteristicas: dict[str, float] = {
         "duration": round(duracion_ms, 4),

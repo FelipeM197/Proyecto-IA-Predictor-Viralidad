@@ -1,35 +1,33 @@
 {
-  "fecha_utc": "2026-12-06T04:39:54Z",
+  "fecha_utc": "2026-12-06T05:27:57Z",
   "ollama_disponible": true,
   "modelo_ollama": "llama3.2:3b",
   "texto": {
-    "n_muestras_total": 15,
-    "tasa_mejora_baseline_pct": 53.3,
-    "delta_medio_baseline": 2.53,
-    "tasa_mejora_validado_pct": 66.7,
-    "delta_medio_validado": 7.21,
+    "n_muestras_total": 6,
+    "tasa_mejora_baseline_pct": 33.3,
+    "delta_medio_baseline": -3.43,
+    "tasa_mejora_validado_pct": 50.0,
+    "delta_medio_validado": -5.85,
     "causas_caida_globales": {
-      "num_hashtags:exceso": 6,
-      "num_signos_pregunta:exceso": 6,
-      "num_palabras:exceso": 5,
-      "num_caracteres:exceso": 5,
-      "densidad_lexica:deficit": 5,
-      "ratio_mayusculas:exceso": 2,
+      "num_signos_pregunta:exceso": 3,
+      "num_palabras:exceso": 3,
+      "num_caracteres:exceso": 3,
+      "densidad_lexica:deficit": 3,
+      "num_hashtags:exceso": 1,
       "num_caracteres:deficit": 1,
       "ratio_mayusculas:deficit": 1,
       "num_palabras:deficit": 1,
       "longitud_gancho_50:deficit": 1,
-      "cambio_semantico_embedding": 1,
-      "num_signos_exclamacion:exceso": 1
+      "ratio_mayusculas:exceso": 1
     },
     "por_plataforma": {
       "youtube": {
-        "n_muestras": 5,
-        "tasa_mejora_baseline_pct": 80.0,
-        "delta_medio_baseline": 19.1,
-        "tasa_mejora_validado_pct": 100.0,
-        "tasa_no_retroceso_validado_pct": 100.0,
-        "delta_medio_validado": 29.56,
+        "n_muestras": 2,
+        "tasa_mejora_baseline_pct": 50.0,
+        "delta_medio_baseline": 13.75,
+        "tasa_mejora_validado_pct": 50.0,
+        "tasa_no_retroceso_validado_pct": 50.0,
+        "delta_medio_validado": -4.95,
         "causas_caida": {
           "num_hashtags:exceso": 1,
           "num_caracteres:deficit": 1,
@@ -42,8 +40,8 @@
           {
             "texto_antes_preview": "OFICIAL: JIMÃNEZ TIENE NUEVO CLUB | ARAUJO SE VA A ESPAÃA | CHUCKY, A LA PREMIER |BOMBAZO DEL BARÃ",
             "score_antes": 28.8,
-            "score_despues_baseline": 4.0,
-            "delta_baseline": -24.8,
+            "score_despues_baseline": 15.6,
+            "delta_baseline": -13.2,
             "origen_baseline": "ollama",
             "causas_caida_baseline": [
               "num_hashtags:exceso",
@@ -53,8 +51,8 @@
               "num_palabras:deficit",
               "longitud_gancho_50:deficit"
             ],
-            "score_despues_validado": 38.7,
-            "delta_validado": 9.9,
+            "score_despues_validado": 6.0,
+            "delta_validado": -22.8,
             "intentos_validacion": 2,
             "ajustes_aplicados": [
               "Amplia la longitud del texto con detalles concretos y contexto util.",
@@ -65,67 +63,25 @@
           {
             "texto_antes_preview": "William y Kate probaron en la boda real que antes de ser realeza son padres. Diana estarÃ­a orgullos",
             "score_antes": 4.8,
-            "score_despues_baseline": 51.0,
-            "delta_baseline": 46.2,
+            "score_despues_baseline": 45.5,
+            "delta_baseline": 40.7,
             "origen_baseline": "ollama",
             "causas_caida_baseline": [],
-            "score_despues_validado": 65.2,
-            "delta_validado": 60.4,
-            "intentos_validacion": 2,
-            "ajustes_aplicados": [
-              "Reduce los hashtags a 0-2 en YouTube.",
-              "Cierra con una pregunta directa o llamado claro a comentar.",
-              "Evita palabras completas en mayusculas."
-            ]
-          },
-          {
-            "texto_antes_preview": "Programa Completo 23 de Mayo del 2018 (Parte 2) | EnamorÃ¡ndonos\nEn esta segunda parte podrÃ¡s ver e",
-            "score_antes": 1.3,
-            "score_despues_baseline": 1.9,
-            "delta_baseline": 0.6,
-            "origen_baseline": "ollama",
-            "causas_caida_baseline": [],
-            "score_despues_validado": 1.9,
-            "delta_validado": 0.6,
-            "intentos_validacion": 1,
-            "ajustes_aplicados": []
-          },
-          {
-            "texto_antes_preview": "Perro ayudÃ³ a encontrar a sus dueÃ±os\nVisita nuestro sitio http://www.chapintv.comLas historias que",
-            "score_antes": 3.8,
-            "score_despues_baseline": 66.9,
-            "delta_baseline": 63.1,
-            "origen_baseline": "ollama",
-            "causas_caida_baseline": [],
-            "score_despues_validado": 70.3,
-            "delta_validado": 66.5,
-            "intentos_validacion": 1,
-            "ajustes_aplicados": []
-          },
-          {
-            "texto_antes_preview": "LAS MANGAS DEL CHALECO 8 DE JUNIO, 2018.\nEs Viernes y como cada semana aquÃ­ estÃ¡n, LAS MANGAS DEL ",
-            "score_antes": 15.3,
-            "score_despues_baseline": 25.7,
-            "delta_baseline": 10.4,
-            "origen_baseline": "respaldo_determinista",
-            "causas_caida_baseline": [],
-            "score_despues_validado": 25.7,
-            "delta_validado": 10.4,
+            "score_despues_validado": 17.7,
+            "delta_validado": 12.9,
             "intentos_validacion": 1,
             "ajustes_aplicados": []
           }
         ]
       },
       "tiktok": {
-        "n_muestras": 5,
-        "tasa_mejora_baseline_pct": 60.0,
-        "delta_medio_baseline": -4.3,
-        "tasa_mejora_validado_pct": 80.0,
-        "tasa_no_retroceso_validado_pct": 80.0,
-        "delta_medio_validado": -0.52,
+        "n_muestras": 2,
+        "tasa_mejora_baseline_pct": 50.0,
+        "delta_medio_baseline": -11.3,
+        "tasa_mejora_validado_pct": 50.0,
+        "tasa_no_retroceso_validado_pct": 50.0,
+        "delta_medio_validado": -10.55,
         "causas_caida": {
-          "cambio_semantico_embedding": 1,
-          "num_hashtags:exceso": 1,
           "num_palabras:exceso": 1,
           "num_caracteres:exceso": 1,
           "densidad_lexica:deficit": 1,
@@ -147,302 +103,222 @@
           {
             "texto_antes_preview": "#duet with @InvenLab #cesárea",
             "score_antes": 47.8,
-            "score_despues_baseline": 23.7,
-            "delta_baseline": -24.1,
-            "origen_baseline": "respaldo_determinista",
+            "score_despues_baseline": 22.7,
+            "delta_baseline": -25.1,
+            "origen_baseline": "ollama",
             "causas_caida_baseline": [
-              "cambio_semantico_embedding"
-            ],
-            "score_despues_validado": 23.7,
-            "delta_validado": -24.1,
-            "intentos_validacion": 2,
-            "ajustes_aplicados": []
-          },
-          {
-            "texto_antes_preview": "Top: @prettylittlethingUSA  Skirt: @Commense  Heels: @MISS LOLA OFFICIAL  Purse: @SAINT LAURENT  Sun",
-            "score_antes": 40.9,
-            "score_despues_baseline": 42.2,
-            "delta_baseline": 1.3,
-            "origen_baseline": "respaldo_determinista",
-            "causas_caida_baseline": [],
-            "score_despues_validado": 42.2,
-            "delta_validado": 1.3,
-            "intentos_validacion": 1,
-            "ajustes_aplicados": []
-          },
-          {
-            "texto_antes_preview": "Break free from your bra! #viral #trending #TikTokShop #fypage #babe #model #orafree #comfy #getit #",
-            "score_antes": 8.2,
-            "score_despues_baseline": 13.1,
-            "delta_baseline": 4.9,
-            "origen_baseline": "respaldo_determinista",
-            "causas_caida_baseline": [],
-            "score_despues_validado": 25.1,
-            "delta_validado": 16.9,
-            "intentos_validacion": 1,
-            "ajustes_aplicados": []
-          },
-          {
-            "texto_antes_preview": "So GOOD anyone else iron deficient & love ice? 🧊 🧊 #ice #icemaker #icemachine #sonicice #MomsofTikTo",
-            "score_antes": 43.3,
-            "score_despues_baseline": 37.2,
-            "delta_baseline": -6.1,
-            "origen_baseline": "respaldo_determinista",
-            "causas_caida_baseline": [
-              "num_hashtags:exceso",
               "num_palabras:exceso",
               "num_caracteres:exceso",
               "densidad_lexica:deficit",
               "num_signos_pregunta:exceso"
             ],
-            "score_despues_validado": 44.1,
-            "delta_validado": 0.8,
+            "score_despues_validado": 24.2,
+            "delta_validado": -23.6,
             "intentos_validacion": 2,
             "ajustes_aplicados": [
-              "Acorta la longitud del texto para acercarla al rango ideal de la plataforma.",
-              "Evita repetir palabras y usa terminos mas concretos.",
-              "Reduce los hashtags a maximo 2 o 3 etiquetas relevantes."
+              "Ajusta la longitud del texto y la cantidad de hashtags al rango ideal de la plataforma."
             ]
           }
         ]
       },
       "instagram": {
-        "n_muestras": 5,
-        "tasa_mejora_baseline_pct": 20.0,
-        "delta_medio_baseline": -7.2,
-        "tasa_mejora_validado_pct": 20.0,
-        "tasa_no_retroceso_validado_pct": 20.0,
-        "delta_medio_validado": -7.42,
+        "n_muestras": 2,
+        "tasa_mejora_baseline_pct": 0.0,
+        "delta_medio_baseline": -12.75,
+        "tasa_mejora_validado_pct": 50.0,
+        "tasa_no_retroceso_validado_pct": 50.0,
+        "delta_medio_validado": -2.05,
         "causas_caida": {
-          "num_hashtags:exceso": 4,
-          "num_palabras:exceso": 4,
-          "num_caracteres:exceso": 4,
-          "densidad_lexica:deficit": 4,
-          "num_signos_pregunta:exceso": 4,
-          "ratio_mayusculas:exceso": 2,
-          "num_signos_exclamacion:exceso": 1
+          "densidad_lexica:deficit": 2,
+          "num_palabras:exceso": 2,
+          "num_caracteres:exceso": 2,
+          "ratio_mayusculas:exceso": 1,
+          "num_signos_pregunta:exceso": 1
         },
         "casos": [
           {
             "texto_antes_preview": "☝️Bagels ✌️Beit Midrash time. Do I even need to continue writing this description that no one will r",
             "score_antes": 21.9,
-            "score_despues_baseline": 20.7,
-            "delta_baseline": -1.2,
+            "score_despues_baseline": 13.9,
+            "delta_baseline": -8.0,
             "origen_baseline": "ollama",
             "causas_caida_baseline": [
-              "num_hashtags:exceso",
-              "num_palabras:exceso",
-              "num_caracteres:exceso",
               "densidad_lexica:deficit",
-              "num_signos_exclamacion:exceso",
-              "num_signos_pregunta:exceso"
+              "num_palabras:exceso",
+              "num_caracteres:exceso"
             ],
-            "score_despues_validado": 13.2,
-            "delta_validado": -8.7,
+            "score_despues_validado": 23.8,
+            "delta_validado": 1.9,
             "intentos_validacion": 2,
             "ajustes_aplicados": [
               "Acorta la longitud del texto para acercarla al rango ideal de la plataforma.",
               "Evita repetir palabras y usa terminos mas concretos.",
-              "Reduce los hashtags a maximo 2 o 3 etiquetas relevantes."
+              "Evita palabras completas en mayusculas."
             ]
           },
           {
             "texto_antes_preview": "Dinner with my darling 💋",
             "score_antes": 30.3,
-            "score_despues_baseline": 24.0,
-            "delta_baseline": -6.3,
+            "score_despues_baseline": 12.8,
+            "delta_baseline": -17.5,
             "origen_baseline": "ollama",
             "causas_caida_baseline": [
-              "num_hashtags:exceso",
               "num_palabras:exceso",
               "num_caracteres:exceso",
               "densidad_lexica:deficit",
               "ratio_mayusculas:exceso",
               "num_signos_pregunta:exceso"
             ],
-            "score_despues_validado": 15.1,
-            "delta_validado": -15.2,
+            "score_despues_validado": 24.3,
+            "delta_validado": -6.0,
             "intentos_validacion": 2,
             "ajustes_aplicados": []
-          },
-          {
-            "texto_antes_preview": "Much needed relaxation 💆🏼‍♀️",
-            "score_antes": 36.2,
-            "score_despues_baseline": 28.6,
-            "delta_baseline": -7.6,
-            "origen_baseline": "ollama",
-            "causas_caida_baseline": [
-              "num_hashtags:exceso",
-              "num_palabras:exceso",
-              "num_caracteres:exceso",
-              "densidad_lexica:deficit",
-              "ratio_mayusculas:exceso",
-              "num_signos_pregunta:exceso"
-            ],
-            "score_despues_validado": 30.6,
-            "delta_validado": -5.6,
-            "intentos_validacion": 2,
-            "ajustes_aplicados": [
-              "Acorta la longitud del texto para acercarla al rango ideal de la plataforma.",
-              "Evita repetir palabras y usa terminos mas concretos.",
-              "Reduce los hashtags a maximo 2 o 3 etiquetas relevantes."
-            ]
-          },
-          {
-            "texto_antes_preview": "Last event sold - out completely!!! Bring back ❤️ All roads lead to➡➡#ILoveMyLife 🆙🆙🆙thisSaturday28t",
-            "score_antes": 14.6,
-            "score_despues_baseline": 18.8,
-            "delta_baseline": 4.2,
-            "origen_baseline": "ollama",
-            "causas_caida_baseline": [],
-            "score_despues_validado": 23.0,
-            "delta_validado": 8.4,
-            "intentos_validacion": 1,
-            "ajustes_aplicados": []
-          },
-          {
-            "texto_antes_preview": "ronald mcdonald could NEVER.",
-            "score_antes": 38.1,
-            "score_despues_baseline": 13.0,
-            "delta_baseline": -25.1,
-            "origen_baseline": "ollama",
-            "causas_caida_baseline": [
-              "num_hashtags:exceso",
-              "num_palabras:exceso",
-              "num_caracteres:exceso",
-              "densidad_lexica:deficit",
-              "num_signos_pregunta:exceso"
-            ],
-            "score_despues_validado": 22.1,
-            "delta_validado": -16.0,
-            "intentos_validacion": 2,
-            "ajustes_aplicados": [
-              "Acorta la longitud del texto para acercarla al rango ideal de la plataforma.",
-              "Evita repetir palabras y usa terminos mas concretos.",
-              "Reduce los hashtags a maximo 2 o 3 etiquetas relevantes."
-            ]
           }
         ]
       }
     }
   },
   "audio": {
-    "n_experimentos": 12,
-    "tasa_mejora_global_pct": 8.3,
-    "delta_medio_global": -29.4,
+    "n_experimentos": 15,
+    "tasa_mejora_global_pct": 86.7,
+    "delta_medio_global": 7.83,
     "por_perturbacion": {
       "recortar_silencio_inicial": {
-        "n_muestras": 4,
-        "tasa_mejora_pct": 25.0,
-        "delta_medio": -1.5
+        "n_muestras": 5,
+        "tasa_mejora_pct": 60.0,
+        "delta_medio": 6.54
       },
       "normalizar_volumen_-7dB": {
-        "n_muestras": 4,
-        "tasa_mejora_pct": 0.0,
-        "delta_medio": -32.17
+        "n_muestras": 5,
+        "tasa_mejora_pct": 100.0,
+        "delta_medio": 7.5
       },
       "sustituir_por_pista_viral": {
-        "n_muestras": 4,
-        "tasa_mejora_pct": 0.0,
-        "delta_medio": -54.53
+        "n_muestras": 5,
+        "tasa_mejora_pct": 100.0,
+        "delta_medio": 9.46
       }
     },
     "casos": [
       {
         "muestra": "sintetica_silencio_bajo",
         "perturbacion": "recortar_silencio_inicial",
-        "score_antes": 27.8,
-        "score_despues": 29.0,
-        "delta_score": 1.2,
+        "score_antes": 74.5,
+        "score_despues": 74.9,
+        "delta_score": 0.4,
         "mejoro": true
       },
       {
         "muestra": "sintetica_silencio_bajo",
         "perturbacion": "normalizar_volumen_-7dB",
-        "score_antes": 27.8,
-        "score_despues": 21.5,
-        "delta_score": -6.3,
-        "mejoro": false
+        "score_antes": 74.5,
+        "score_despues": 74.7,
+        "delta_score": 0.2,
+        "mejoro": true
       },
       {
         "muestra": "sintetica_silencio_bajo",
         "perturbacion": "sustituir_por_pista_viral",
-        "score_antes": 27.8,
-        "score_despues": 4.6,
-        "delta_score": -23.2,
-        "mejoro": false
+        "score_antes": 74.5,
+        "score_despues": 76.7,
+        "delta_score": 2.2,
+        "mejoro": true
       },
       {
         "muestra": "test_audio_lento",
         "perturbacion": "recortar_silencio_inicial",
-        "score_antes": 40.1,
-        "score_despues": 40.1,
+        "score_antes": 74.8,
+        "score_despues": 74.8,
         "delta_score": 0.0,
         "mejoro": false
       },
       {
         "muestra": "test_audio_lento",
         "perturbacion": "normalizar_volumen_-7dB",
-        "score_antes": 40.1,
-        "score_despues": 18.9,
-        "delta_score": -21.2,
-        "mejoro": false
+        "score_antes": 74.8,
+        "score_despues": 76.9,
+        "delta_score": 2.1,
+        "mejoro": true
       },
       {
         "muestra": "test_audio_lento",
         "perturbacion": "sustituir_por_pista_viral",
-        "score_antes": 40.1,
-        "score_despues": 4.6,
-        "delta_score": -35.5,
-        "mejoro": false
+        "score_antes": 74.8,
+        "score_despues": 76.7,
+        "delta_score": 1.9,
+        "mejoro": true
       },
       {
-        "muestra": "pub_11f801cfc8.mp3",
+        "muestra": "pub_372b2e3606.mp3",
         "perturbacion": "recortar_silencio_inicial",
-        "score_antes": 84.3,
-        "score_despues": 80.7,
-        "delta_score": -3.6,
-        "mejoro": false
+        "score_antes": 64.6,
+        "score_despues": 76.4,
+        "delta_score": 11.8,
+        "mejoro": true
       },
       {
-        "muestra": "pub_11f801cfc8.mp3",
+        "muestra": "pub_372b2e3606.mp3",
         "perturbacion": "normalizar_volumen_-7dB",
-        "score_antes": 84.3,
-        "score_despues": 33.7,
-        "delta_score": -50.6,
-        "mejoro": false
+        "score_antes": 64.6,
+        "score_despues": 73.0,
+        "delta_score": 8.4,
+        "mejoro": true
       },
       {
-        "muestra": "pub_11f801cfc8.mp3",
+        "muestra": "pub_372b2e3606.mp3",
         "perturbacion": "sustituir_por_pista_viral",
-        "score_antes": 84.3,
-        "score_despues": 4.6,
-        "delta_score": -79.7,
-        "mejoro": false
+        "score_antes": 64.6,
+        "score_despues": 76.7,
+        "delta_score": 12.1,
+        "mejoro": true
       },
       {
-        "muestra": "pub_19c89dd121.mp3",
+        "muestra": "pub_d631778c77.mp3",
         "perturbacion": "recortar_silencio_inicial",
-        "score_antes": 84.3,
-        "score_despues": 80.7,
-        "delta_score": -3.6,
-        "mejoro": false
+        "score_antes": 57.8,
+        "score_despues": 78.3,
+        "delta_score": 20.5,
+        "mejoro": true
       },
       {
-        "muestra": "pub_19c89dd121.mp3",
+        "muestra": "pub_d631778c77.mp3",
         "perturbacion": "normalizar_volumen_-7dB",
-        "score_antes": 84.3,
-        "score_despues": 33.7,
-        "delta_score": -50.6,
+        "score_antes": 57.8,
+        "score_despues": 76.2,
+        "delta_score": 18.4,
+        "mejoro": true
+      },
+      {
+        "muestra": "pub_d631778c77.mp3",
+        "perturbacion": "sustituir_por_pista_viral",
+        "score_antes": 57.8,
+        "score_despues": 76.7,
+        "delta_score": 18.9,
+        "mejoro": true
+      },
+      {
+        "muestra": "real_sin_masterizar",
+        "perturbacion": "recortar_silencio_inicial",
+        "score_antes": 64.5,
+        "score_despues": 64.5,
+        "delta_score": 0.0,
         "mejoro": false
       },
       {
-        "muestra": "pub_19c89dd121.mp3",
+        "muestra": "real_sin_masterizar",
+        "perturbacion": "normalizar_volumen_-7dB",
+        "score_antes": 64.5,
+        "score_despues": 72.9,
+        "delta_score": 8.4,
+        "mejoro": true
+      },
+      {
+        "muestra": "real_sin_masterizar",
         "perturbacion": "sustituir_por_pista_viral",
-        "score_antes": 84.3,
-        "score_despues": 4.6,
-        "delta_score": -79.7,
-        "mejoro": false
+        "score_antes": 64.5,
+        "score_despues": 76.7,
+        "delta_score": 12.2,
+        "mejoro": true
       }
     ]
   },

@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "origen": "spotify_tracks_hf + tiktok (audio_canciones)",
+  "n_pistas_referencia": 3,
+  "usa_loudness_calibrado_en_energy": true,
+  "parametros": {
+    "loudness": {
+      "pendiente": 0.612076,
+      "sesgo": 0.600351,
+      "minimo": -45.0,
+      "maximo": -0.5
+    },
+    "energy": {
+      "pendiente": 1.236497,
+      "sesgo": 0.0,
+      "minimo": 0.01,
+      "maximo": 0.99
+    },
+    "danceability": {
+      "pendiente": 0.9,
+      "sesgo": -0.030247,
+      "minimo": 0.05,
+      "maximo": 0.98
+    },
+    "speechiness": {
+      "pendiente": 1.0,
+      "sesgo": 0.0,
+      "minimo": 0.01,
+      "maximo": 0.96
+    },
+    "instrumentalness": {
+      "pendiente": 1.0,
+      "sesgo": 0.0,
+      "minimo": 0.0,
+      "maximo": 0.99
+    },
+    "valence": {
+      "pendiente": 0.9,
+      "sesgo": -0.003445,
+      "minimo": 0.02,
+      "maximo": 0.98
+    },
+    "tempo": {
+      "pendiente": 0.950285,
+      "sesgo": 0.0,
+      "minimo": 40.0,
+      "maximo": 220.0
+    },
+    "acousticness": {
+      "pendiente": 0.85,
+      "sesgo": -0.367344,
+      "minimo": 0.005,
+      "maximo": 0.99
+    }
+  },
+  "diagnostico": {
+    "loudness": {
+      "train_mean": -8.5791,
+      "librosa_antes_mean": -14.9973,
+      "librosa_despues_mean": -8.5791,
+      "mae_antes": 6.4182,
+      "mae_despues": 0.1056
+    },
+    "energy": {
+      "train_mean": 0.626,
+      "librosa_antes_mean": 0.2986,
+      "librosa_despues_mean": 0.626,
+      "mae_antes": 0.3274,
+      "mae_despues": 0.1076
+    },
+    "danceability": {
+      "train_mean": 0.5774,
+      "librosa_antes_mean": 0.6751,
+      "librosa_despues_mean": 0.5774,
+      "mae_antes": 0.0978,
+      "mae_despues": 0.0485
+    },
+    "speechiness": {
+      "train_mean": 0.0904,
+      "librosa_antes_mean": 0.053,
+      "librosa_despues_mean": 0.053,
+      "mae_antes": 0.0484,
+      "mae_despues": 0.0484
+    },
+    "instrumentalness": {
+      "train_mean": 0.1952,
+      "librosa_antes_mean": 0.0013,
+      "librosa_despues_mean": 0.0013,
+      "mae_antes": 0.1939,
+      "mae_despues": 0.1939
+    },
+    "valence": {
+      "train_mean": 0.4551,
+      "librosa_antes_mean": 0.5095,
+      "librosa_despues_mean": 0.4551,
+      "mae_antes": 0.0641,
+      "mae_despues": 0.0414
+    },
+    "tempo": {
+      "train_mean": 121.7459,
+      "librosa_antes_mean": 128.1152,
+      "librosa_despues_mean": 121.7459,
+      "mae_antes": 12.6351,
+      "mae_despues": 9.9894
+    },
+    "acousticness": {
+      "train_mean": 0.3104,
+      "librosa_antes_mean": 0.7973,
+      "librosa_despues_mean": 0.3104,
+      "mae_antes": 0.4869,
+      "mae_despues": 0.0758
+    }
+  },
+  "loudness_7db_calibrado_medio": -2.9813
+}

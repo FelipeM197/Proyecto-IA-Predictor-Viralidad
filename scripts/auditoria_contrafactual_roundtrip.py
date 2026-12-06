@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from datetime import datetime
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -316,8 +317,35 @@ def _normalizar_rms_db(senal: np.ndarray, objetivo_db: float = -7.0) -> np.ndarr
     return np.clip(escalada, -0.99, 0.99)
 
 
+def _seleccionar_pistas_audio_reales(
+    motor,
+) -> tuple[Path | None, list[tuple[str, Path]]]:
+    vistos: set[str] = set()
+    evaluadas: list[tuple[float, Path]] = []
+    for ruta in sorted(settings.DATOS_MEDIOS_DIR.glob("pub_*.mp3")):
+        huella = hashlib.md5(ruta.read_bytes()[:65536]).hexdigest()
+        if huella in vistos:
+            continue
+        vistos.add(huella)
+        rep = motor.predecir(plataforma="tiktok", audio=ruta, genero_musical="auto")
+        evaluadas.append((float(rep["score_global"]), ruta))
+
+    if not evaluadas:
+        return None, []
+
+    evaluadas.sort(key=lambda item: item[0], reverse=True)
+    pista_viral_real = evaluadas[0][1]
+    suboptimas = [(r.name, r) for score, r in evaluadas[1:] if score < 72.0]
+    if not suboptimas and len(evaluadas) > 1:
+        suboptimas = [(evaluadas[-1][1].name, evaluadas[-1][1])]
+    return pista_viral_real, suboptimas
+
+
 def auditar_audio(motor) -> dict[str, object]:
-    pista_viral = _construir_pista_viral(settings.DATOS_MEDIOS_DIR / "test_audio_energetico.wav")
+    pista_viral_real, fuentes_reales = _seleccionar_pistas_audio_reales(motor)
+    pista_viral = pista_viral_real or _construir_pista_viral(
+        settings.DATOS_MEDIOS_DIR / "test_audio_energetico.wav"
+    )
     resultados: list[dict[str, object]] = []
 
     with tempfile.TemporaryDirectory() as dir_tmp:
@@ -328,9 +356,16 @@ def auditar_audio(motor) -> dict[str, object]:
         ruta_lento = settings.DATOS_MEDIOS_DIR / "test_audio_lento.wav"
         if ruta_lento.is_file():
             fuentes.append(("test_audio_lento", ruta_lento))
-        mp3_disponibles = sorted(settings.DATOS_MEDIOS_DIR.glob("pub_*.mp3"))
-        for ruta_mp3 in mp3_disponibles[:2]:
-            fuentes.append((ruta_mp3.name, ruta_mp3))
+        fuentes.extend(fuentes_reales[:2])
+
+        # Agrega una version atenuada con silencio inicial de una pista real para simular subida sin masterizar
+        if fuentes_reales:
+            y_ref, sr_ref = librosa.load(str(fuentes_reales[0][1]), sr=FRECUENCIA_MUESTREO, mono=True, duration=15.0)
+            silencio = np.zeros(int(1.5 * sr_ref), dtype=np.float64)
+            y_atenuada = np.concatenate([silencio, 0.25 * y_ref])
+            ruta_atenuada = tmp_path / "real_sin_masterizar.wav"
+            _guardar_wav_pcm16(ruta_atenuada, y_atenuada, sr=sr_ref)
+            fuentes.append(("real_sin_masterizar", ruta_atenuada))
 
         for nombre_fuente, ruta_fuente in fuentes:
             rep_antes = motor.predecir(plataforma="tiktok", audio=ruta_fuente, genero_musical="auto")
