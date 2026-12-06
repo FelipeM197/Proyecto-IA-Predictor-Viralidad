@@ -18,6 +18,8 @@ from src.inferencia.asesor_ollama import (
     generar_recomendaciones_asesor,
     generar_y_validar_descripcion,
     normalizar_host_ollama,
+    obtener_plan_rl_desde_reporte,
+    responder_chat_acotado_stream,
     verificar_estado_ollama,
 )
 from src.inferencia.predictor_multimodal import obtener_motor
@@ -328,218 +330,369 @@ def main() -> None:
         if archivo_imagen is not None:
             st.image(archivo_imagen, width=320)
 
+    with st.expander("Rama Video Nativo (.mp4 / .mov / .webm)", expanded=False):
+        archivo_video = st.file_uploader(
+            "Sube un video completo (opcional)",
+            type=["mp4", "mov", "webm"],
+            help="Extrae audio con ffmpeg, muestrea 6-8 keyframes con OpenCV y mide ritmo de cortes, movimiento y aspecto.",
+        )
+        if archivo_video is not None:
+            st.video(archivo_video)
+
     analizar = st.button("Analizar Publicacion", type="primary", width="stretch")
 
-    if not analizar:
+    if analizar:
+        bytes_audio = None
+        nombre_audio = None
+        if origen_audio == "Subir archivo local" and archivo_audio is not None:
+            bytes_audio = archivo_audio.getvalue()
+            nombre_audio = archivo_audio.name
+        elif origen_audio == "Descargar desde enlace (yt-dlp)" and st.session_state.get("audio_url_bytes"):
+            bytes_audio = st.session_state["audio_url_bytes"]
+            nombre_audio = str(st.session_state.get("audio_url_nombre") or "pista.mp3")
+
+        texto_limpio = texto_publicacion.strip()
+        if bytes_audio is None and not texto_limpio and archivo_imagen is None and archivo_video is None:
+            st.warning("Proporciona al menos un video, archivo de audio, portada o texto para ejecutar el analisis.")
+            return
+
+        with st.spinner("Ejecutando extraccion de caracteristicas e inferencia calibrada..."):
+            motor = _cargar_motor_cacheado()
+            bytes_imagen = archivo_imagen.getvalue() if archivo_imagen is not None else None
+            host_inferencia = host_activo or None
+            if archivo_video is not None:
+                bytes_video = archivo_video.getvalue()
+                reporte = motor.evaluar_video_completo(
+                    video=bytes_video,
+                    plataforma=plataforma,
+                    texto=texto_limpio or None,
+                    hora_publicacion=hora_publicacion,
+                    genero_musical=genero_elegido,
+                    nombre_archivo_video=archivo_video.name,
+                    imagen_portada=bytes_imagen,
+                    modelo_ollama=modelo_seleccionado,
+                    host_ollama=host_inferencia,
+                )
+            else:
+                reporte = motor.predecir(
+                    plataforma=plataforma,
+                    texto=texto_limpio or None,
+                    hora_publicacion=hora_publicacion,
+                    audio=bytes_audio,
+                    genero_musical=genero_elegido,
+                    nombre_archivo_audio=nombre_audio,
+                    imagen=bytes_imagen,
+                    modelo_ollama=modelo_seleccionado,
+                    host_ollama=host_inferencia,
+                )
+            if origen_audio == "Descargar desde enlace (yt-dlp)" and st.session_state.get("audio_url_titulo"):
+                reporte["titulo_pista"] = str(st.session_state["audio_url_titulo"]).strip()
+
+            plan_rl = obtener_plan_rl_desde_reporte(reporte)
+            if plan_rl is not None:
+                reporte["plan_rl"] = plan_rl
+
+            asesoria = generar_recomendaciones_asesor(
+                reporte,
+                host=host_inferencia,
+                modelo=modelo_seleccionado,
+            )
+            recomendaciones_lista = list(asesoria.get("recomendaciones", []))  # type: ignore[arg-type]
+            ejemplo_copy = generar_y_validar_descripcion(
+                reporte,
+                recomendaciones_lista,
+                motor=motor,
+                modelo=modelo_seleccionado,
+                host=host_inferencia,
+                intentos=2,
+            )
+            prompt_portada = generar_prompt_imagen(
+                reporte,
+                recomendaciones_lista,
+                host=host_inferencia,
+                modelo=modelo_seleccionado,
+            )
+            st.session_state["ultimo_analisis"] = {
+                "reporte": reporte,
+                "plan_rl": plan_rl,
+                "asesoria": asesoria,
+                "ejemplo_copy": ejemplo_copy,
+                "prompt_portada": prompt_portada,
+                "host_inferencia": host_inferencia,
+                "modelo_seleccionado": modelo_seleccionado,
+            }
+            st.session_state["chat_historial"] = []
+
+    analisis_guardado = st.session_state.get("ultimo_analisis")
+    if not isinstance(analisis_guardado, dict):
         return
 
-    bytes_audio = None
-    nombre_audio = None
-    if origen_audio == "Subir archivo local" and archivo_audio is not None:
-        bytes_audio = archivo_audio.getvalue()
-        nombre_audio = archivo_audio.name
-    elif origen_audio == "Descargar desde enlace (yt-dlp)" and st.session_state.get("audio_url_bytes"):
-        bytes_audio = st.session_state["audio_url_bytes"]
-        nombre_audio = str(st.session_state.get("audio_url_nombre") or "pista.mp3")
-
-    texto_limpio = texto_publicacion.strip()
-    if bytes_audio is None and not texto_limpio and archivo_imagen is None:
-        st.warning("Proporciona al menos un archivo de audio, una portada o un texto para ejecutar el analisis.")
-        return
-
-    with st.spinner("Ejecutando extraccion de caracteristicas e inferencia calibrada..."):
-        motor = _cargar_motor_cacheado()
-        bytes_imagen = archivo_imagen.getvalue() if archivo_imagen is not None else None
-        host_inferencia = host_activo or None
-        reporte = motor.predecir(
-            plataforma=plataforma,
-            texto=texto_limpio or None,
-            hora_publicacion=hora_publicacion,
-            audio=bytes_audio,
-            genero_musical=genero_elegido,
-            nombre_archivo_audio=nombre_audio,
-            imagen=bytes_imagen,
-            modelo_ollama=modelo_seleccionado,
-            host_ollama=host_inferencia,
-        )
-        if origen_audio == "Descargar desde enlace (yt-dlp)" and st.session_state.get("audio_url_titulo"):
-            reporte["titulo_pista"] = str(st.session_state["audio_url_titulo"]).strip()
-        asesoria = generar_recomendaciones_asesor(
-            reporte,
-            host=host_inferencia,
-            modelo=modelo_seleccionado,
-        )
-        recomendaciones_lista = list(asesoria.get("recomendaciones", []))  # type: ignore[arg-type]
-        ejemplo_copy = generar_y_validar_descripcion(
-            reporte,
-            recomendaciones_lista,
-            motor=motor,
-            modelo=modelo_seleccionado,
-            host=host_inferencia,
-            intentos=2,
-        )
-        prompt_portada = generar_prompt_imagen(
-            reporte,
-            recomendaciones_lista,
-            host=host_inferencia,
-            modelo=modelo_seleccionado,
-        )
+    reporte = analisis_guardado["reporte"]
+    plan_rl = analisis_guardado.get("plan_rl")
+    asesoria = analisis_guardado["asesoria"]
+    ejemplo_copy = analisis_guardado["ejemplo_copy"]
+    prompt_portada = analisis_guardado["prompt_portada"]
+    host_inferencia = analisis_guardado.get("host_inferencia")
+    modelo_chat = str(analisis_guardado.get("modelo_seleccionado") or modelo_seleccionado)
 
     st.divider()
-    st.subheader("Resultado de tu Publicacion")
-    if reporte.get("aviso_imagen"):
-        st.warning(str(reporte["aviso_imagen"]))
+    tab_resultados, tab_chat = st.tabs(["Diagnostico y Plan Estrategico RL", "Chat en Vivo"])
 
-    score_global = float(reporte["score_global"])
-    nivel_visual = str(reporte["nivel_visual"])
-    desglose: dict[str, dict[str, float]] = reporte["desglose_modalidades"]  # type: ignore[assignment]
-    coherencia = reporte.get("coherencia_multimodal")
-    tiene_coherencia = isinstance(coherencia, dict)
+    with tab_resultados:
+        st.subheader("Resultado de tu Publicacion")
+        if reporte.get("aviso_imagen"):
+            st.warning(str(reporte["aviso_imagen"]))
+        if reporte.get("aviso_audio_video"):
+            st.info(str(reporte["aviso_audio_video"]))
 
-    cols_resumen = st.columns(2 + len(desglose) + (1 if tiene_coherencia else 0))
-    cols_resumen[0].metric("Score Global (0-100)", f"{score_global:.1f}")
-    cols_resumen[1].metric("Nivel de Potencial", nivel_visual)
-    for idx, (modalidad, info) in enumerate(desglose.items(), start=2):
-        cols_resumen[idx].metric(
-            label=modalidad.capitalize(),
-            value=f"{info['score']:.1f} / 100",
-        )
-        if modalidad == "audio" and reporte.get("genero_musical"):
-            etiqueta_gen = ETIQUETAS_GENEROS.get(
-                str(reporte["genero_musical"]),
-                str(reporte["genero_musical"]),
+        score_global = float(reporte["score_global"])
+        nivel_visual = str(reporte["nivel_visual"])
+        desglose: dict[str, dict[str, float]] = reporte["desglose_modalidades"]  # type: ignore[assignment]
+        coherencia = reporte.get("coherencia_multimodal")
+        tiene_coherencia = isinstance(coherencia, dict)
+
+        cols_resumen = st.columns(2 + len(desglose) + (1 if tiene_coherencia else 0))
+        cols_resumen[0].metric("Score Global (0-100)", f"{score_global:.1f}")
+        cols_resumen[1].metric("Nivel de Potencial", nivel_visual)
+        for idx, (modalidad, info) in enumerate(desglose.items(), start=2):
+            cols_resumen[idx].metric(
+                label=modalidad.capitalize(),
+                value=f"{info['score']:.1f} / 100",
             )
-            if reporte.get("genero_detectado_auto"):
-                cols_resumen[idx].caption(f"Genero detectado automaticamente: {etiqueta_gen}")
-            else:
-                cols_resumen[idx].caption(f"Genero seleccionado: {etiqueta_gen}")
-    if tiene_coherencia:
-        coh_val = float(coherencia.get("coherencia_global", 0.0) or 0.0)
-        cols_resumen[-1].metric("Coherencia Multimodal", f"{coh_val:.1f} %")
-        desc_visual = str(coherencia.get("descripcion_imagen") or "").strip()
-        if len(desc_visual.split()) >= 4:
-            cols_resumen[-1].caption(f"Contenido visual detectado: {desc_visual}")
-        if bool(coherencia.get("alerta_coherencia")) or coh_val < 50.0:
-            motivo_coh = str(
-                coherencia.get("motivo_alerta")
-                or "Las modalidades presentan baja coherencia entre si."
-            )
-            st.warning(f"Alerta de coherencia ({coh_val:.1f} %): {motivo_coh}")
-
-    st.progress(min(max(int(round(score_global)), 0), 100))
-
-    st.subheader("Que cambiar antes de publicar")
-    if asesoria.get("aviso"):
-        st.caption(f"Modo respaldo local activo ({asesoria['modelo']}).")
-    st.markdown(
-        "\n".join(
-            f"{idx}. {rec}"
-            for idx, rec in enumerate(asesoria.get("recomendaciones", []), start=1)  # type: ignore[arg-type]
-        )
-    )
-
-    nota_horario = str(asesoria.get("nota_horario", "") or "").strip()
-    if nota_horario:
-        if asesoria.get("horario_optimo"):
-            st.success(nota_horario)
-        else:
-            st.warning(nota_horario)
-
-    if ejemplo_copy.get("exito"):
-        st.subheader("Ejemplo de descripcion optimizada (lista para copiar)")
-        score_txt_act = ejemplo_copy.get("score_texto_actual")
-        score_txt_proy = ejemplo_copy.get("score_texto_proyectado")
-        delta_txt = float(ejemplo_copy.get("delta_score_texto") or 0.0)
-        if score_txt_act is not None and score_txt_proy is not None:
-            if delta_txt > 0.0:
-                st.success(
-                    f"Score Texto: {float(score_txt_act):.1f} -> {float(score_txt_proy):.1f} (+{delta_txt:.1f} pts)"
+            if modalidad == "audio" and reporte.get("genero_musical"):
+                etiqueta_gen = ETIQUETAS_GENEROS.get(
+                    str(reporte["genero_musical"]),
+                    str(reporte["genero_musical"]),
                 )
-            else:
-                st.info(
-                    f"Score Texto: {float(score_txt_act):.1f} -> {float(score_txt_proy):.1f} ({delta_txt:+.1f} pts). "
-                    "El texto original ya esta optimizado; usa esta propuesta solo como referencia opcional."
+                if reporte.get("genero_detectado_auto"):
+                    cols_resumen[idx].caption(f"Genero detectado automaticamente: {etiqueta_gen}")
+                else:
+                    cols_resumen[idx].caption(f"Genero seleccionado: {etiqueta_gen}")
+        if tiene_coherencia:
+            coh_val = float(coherencia.get("coherencia_global", 0.0) or 0.0)
+            cols_resumen[-1].metric("Coherencia Multimodal", f"{coh_val:.1f} %")
+            desc_visual = str(coherencia.get("descripcion_imagen") or "").strip()
+            if len(desc_visual.split()) >= 4:
+                cols_resumen[-1].caption(f"Contenido visual detectado: {desc_visual}")
+            if bool(coherencia.get("alerta_coherencia")) or coh_val < 50.0:
+                motivo_coh = str(
+                    coherencia.get("motivo_alerta")
+                    or "Las modalidades presentan baja coherencia entre si."
                 )
-        elif score_txt_proy is not None:
-            st.info(f"Score Texto proyectado: {float(score_txt_proy):.1f} / 100")
-        if ejemplo_copy.get("aviso"):
-            st.caption(f"Plantilla base local ({ejemplo_copy['modelo']}).")
-        st.caption("Gancho o titulo sugerido")
-        st.code(str(ejemplo_copy.get("titulo_o_gancho", "")), language=None)
-        st.caption("Descripcion lista para publicar")
-        st.code(str(ejemplo_copy.get("descripcion_optimizada", "")), language=None)
+                st.warning(f"Alerta de coherencia ({coh_val:.1f} %): {motivo_coh}")
 
-    if prompt_portada.get("exito"):
-        st.subheader("Prompt optimizado para editar o generar la portada")
-        if prompt_portada.get("aviso"):
-            st.caption(f"Guia visual local ({prompt_portada['modelo']}).")
-        st.write(str(prompt_portada.get("instruccion_edicion_es", "")))
-        st.caption("Prompt en ingles listo para copiar (Flux / Midjourney / Gemini Imagen)")
-        st.code(str(prompt_portada.get("prompt_imagen_en", "")), language=None)
+        st.progress(min(max(int(round(score_global)), 0), 100))
 
-    canciones_recomendadas: list[dict[str, object]] = list(
-        reporte.get("canciones_recomendadas", [])  # type: ignore[arg-type]
-    )
-    if canciones_recomendadas:
-        st.subheader("Canciones virales de referencia")
-        sug_genero = reporte.get("sugerencia_genero")
-        cambio_genero = isinstance(sug_genero, dict) and bool(sug_genero.get("cambio_recomendado"))
-        if cambio_genero:
-            st.info(str(sug_genero.get("motivo", "")))
-            g_sug = str(sug_genero.get("genero_sugerido", ""))
-            etiqueta_sug = ETIQUETAS_GENEROS.get(g_sug, g_sug)
-            st.caption(f"Pistas virales sugeridas en el estilo recomendado ({etiqueta_sug}):")
-        else:
-            score_audio = float(desglose.get("audio", {}).get("score", 0.0) or 0.0)
-            if score_audio >= 75.0:
-                st.caption("Tu pista actual ya tiene muy buen potencial; estas son solo alternativas de estilo similar.")
-        cols_canciones = st.columns(len(canciones_recomendadas))
-        for idx, pista in enumerate(canciones_recomendadas):
-            with cols_canciones[idx]:
-                st.markdown(f"**{pista['artista']} - {pista['cancion']}**")
-                st.caption(f"{pista['bpm']} BPM | {ETIQUETAS_GENEROS.get(str(pista['genero']), str(pista['genero']))}")
+        metricas_video = reporte.get("metricas_video")
+        if isinstance(metricas_video, dict):
+            st.subheader("Analisis Temporal de Video")
+            col_v1, col_v2, col_v3, col_v4 = st.columns(4)
+            col_v1.metric("Duracion", f"{metricas_video.get('duracion_sec', 0)} s")
+            col_v2.metric("Cortes por minuto", f"{metricas_video.get('cortes_por_minuto', 0)}")
+            col_v3.metric("Relacion de aspecto", str(metricas_video.get("relacion_aspecto", "-")))
+            col_v4.metric("Volumen primeros 3s", f"{metricas_video.get('volumen_3s_db', -60)} dB")
+            if reporte.get("portada_sugerida_bytes"):
+                st.image(
+                    reporte["portada_sugerida_bytes"],
+                    caption=f"Portada sugerida por nitidez y contraste (t={metricas_video.get('portada_timestamp_sec', 0)} s)",
+                    width=280,
+                )
 
-    with st.expander("Ver detalle tecnico y metricas estadisticas", expanded=False):
-        st.metric("Probabilidad Calibrada", f"{float(reporte['probabilidad_global']):.3f}")
-        st.markdown("**Desglose de Fusion Tardia (pesos alfa y ROC-AUC)**")
-        st.dataframe(_construir_tabla_modalidades(desglose), width="stretch", hide_index=True)
+        st.subheader("Plan Estrategico RL")
+        score_rl_proy = (
+            float(plan_rl["score_esperado"])
+            if isinstance(plan_rl, dict) and plan_rl.get("score_esperado") is not None
+            else None
+        )
+        score_verif_gs = (
+            float(ejemplo_copy["score_texto_proyectado"])
+            if ejemplo_copy.get("score_texto_proyectado") is not None
+            else None
+        )
+        score_txt_base = (
+            float(ejemplo_copy["score_texto_actual"])
+            if ejemplo_copy.get("score_texto_actual") is not None
+            else None
+        )
+        delta_rl = round(score_rl_proy - float(plan_rl["score_inicial"]), 1) if isinstance(plan_rl, dict) and score_rl_proy is not None else 0.0
+        delta_gs = float(ejemplo_copy.get("delta_score_texto") or 0.0)
 
-        metricas_audio: dict[str, float] = reporte.get("metricas_fisicas_audio", {})  # type: ignore[assignment]
-        if metricas_audio:
-            st.caption(
-                f"Metricas fisicas detectadas en audio: duracion real {metricas_audio.get('duracion_real_sec')} s, "
-                f"duracion analizada {metricas_audio.get('duracion_analizada_sec')} s "
-                f"(offset {metricas_audio.get('offset_analisis_sec')} s), "
-                f"tempo {metricas_audio.get('tempo_bpm')} BPM, silencio inicial {metricas_audio.get('silencio_inicial_sec')} s."
+        tabla_comparativa = pd.DataFrame(
+            [
+                {
+                    "Etapa": "Score Actual",
+                    "Score (0-100)": round(score_global, 1),
+                    "Detalle": f"Nivel: {nivel_visual}",
+                },
+                {
+                    "Etapa": "Proyectado RL",
+                    "Score (0-100)": round(score_rl_proy, 1) if score_rl_proy is not None else round(score_global, 1),
+                    "Detalle": f"Simulador RL ({delta_rl:+.1f} pts)" if score_rl_proy is not None else "Pesos RL no disponibles",
+                },
+                {
+                    "Etapa": "Verificado Generate-and-Score",
+                    "Score (0-100)": round(score_verif_gs, 1) if score_verif_gs is not None else (round(score_txt_base, 1) if score_txt_base is not None else round(score_global, 1)),
+                    "Detalle": (
+                        f"Texto verificado ({delta_gs:+.1f} pts sobre {score_txt_base:.1f})"
+                        if score_verif_gs is not None and score_txt_base is not None
+                        else "Sin reevaluacion de texto"
+                    ),
+                },
+            ]
+        )
+        st.dataframe(tabla_comparativa, width="stretch", hide_index=True)
+
+        if isinstance(plan_rl, dict) and isinstance(plan_rl.get("acciones"), list):
+            for paso_rl in plan_rl["acciones"]:
+                if isinstance(paso_rl, dict):
+                    st.markdown(
+                        f"- **Paso {paso_rl.get('paso')} ({paso_rl.get('accion')})**: "
+                        f"{paso_rl.get('instruccion', '')} "
+                        f"`delta={float(paso_rl.get('delta_score', 0.0)):+.2f} pts`"
+                    )
+
+        st.subheader("Que cambiar antes de publicar")
+        if asesoria.get("aviso"):
+            st.caption(f"Modo respaldo local activo ({asesoria['modelo']}).")
+        st.markdown(
+            "\n".join(
+                f"{idx}. {rec}"
+                for idx, rec in enumerate(asesoria.get("recomendaciones", []), start=1)  # type: ignore[arg-type]
             )
+        )
 
-        metricas_visuales: dict[str, float] = reporte.get("metricas_visuales_imagen", {})  # type: ignore[assignment]
-        if metricas_visuales:
-            st.caption(
-                f"Metricas visuales detectadas en portada: brillo medio {metricas_visuales.get('brillo_medio')}, "
-                f"saturacion media {metricas_visuales.get('saturacion_media')}, "
-                f"nitidez {metricas_visuales.get('nitidez_laplaciano')}, "
-                f"rostros detectados {metricas_visuales.get('num_rostros_detectados')}."
-            )
-
-        st.markdown("**Diagnostico contra Umbrales Virales (P25 - P75)**")
-        col_fav, col_mej = st.columns(2)
-        top_favor: list[dict[str, object]] = reporte.get("top_favor", [])  # type: ignore[assignment]
-        top_mejorar: list[dict[str, object]] = reporte.get("top_mejorar", [])  # type: ignore[assignment]
-
-        with col_fav:
-            st.markdown("**Top-3 factores a favor**")
-            if top_favor:
-                st.dataframe(_construir_tabla_diagnostico(top_favor), width="stretch", hide_index=True)
+        nota_horario = str(asesoria.get("nota_horario", "") or "").strip()
+        if nota_horario:
+            if asesoria.get("horario_optimo"):
+                st.success(nota_horario)
             else:
-                st.info("No se detectaron variables dentro de la banda optima viral.")
+                st.warning(nota_horario)
 
-        with col_mej:
-            st.markdown("**Top-3 factores a mejorar**")
-            if top_mejorar:
-                st.dataframe(_construir_tabla_diagnostico(top_mejorar), width="stretch", hide_index=True)
+        if ejemplo_copy.get("exito"):
+            st.subheader("Ejemplo de descripcion optimizada (lista para copiar)")
+            score_txt_act = ejemplo_copy.get("score_texto_actual")
+            score_txt_proy = ejemplo_copy.get("score_texto_proyectado")
+            delta_txt = float(ejemplo_copy.get("delta_score_texto") or 0.0)
+            if ejemplo_copy.get("original_supera_candidatos") and ejemplo_copy.get("aviso_transparencia"):
+                st.info(str(ejemplo_copy["aviso_transparencia"]))
+            elif score_txt_act is not None and score_txt_proy is not None:
+                if delta_txt > 0.0:
+                    st.success(
+                        f"Score Texto: {float(score_txt_act):.1f} -> {float(score_txt_proy):.1f} (+{delta_txt:.1f} pts)"
+                    )
+                else:
+                    st.info(
+                        f"Score Texto: {float(score_txt_act):.1f} -> {float(score_txt_proy):.1f} ({delta_txt:+.1f} pts). "
+                        "El texto original ya esta optimizado; usa esta propuesta solo como referencia opcional."
+                    )
+            elif score_txt_proy is not None:
+                st.info(f"Score Texto proyectado: {float(score_txt_proy):.1f} / 100")
+            if ejemplo_copy.get("aviso"):
+                st.caption(f"Plantilla base local ({ejemplo_copy['modelo']}).")
+            st.caption("Gancho o titulo sugerido")
+            st.code(str(ejemplo_copy.get("titulo_o_gancho", "")), language=None)
+            st.caption("Descripcion lista para publicar")
+            st.code(str(ejemplo_copy.get("descripcion_optimizada", "")), language=None)
+
+        if prompt_portada.get("exito"):
+            st.subheader("Prompt optimizado para editar o generar la portada")
+            if prompt_portada.get("aviso"):
+                st.caption(f"Guia visual local ({prompt_portada['modelo']}).")
+            st.write(str(prompt_portada.get("instruccion_edicion_es", "")))
+            st.caption("Prompt en ingles listo para copiar (Flux / Midjourney / Gemini Imagen)")
+            st.code(str(prompt_portada.get("prompt_imagen_en", "")), language=None)
+
+        canciones_recomendadas: list[dict[str, object]] = list(
+            reporte.get("canciones_recomendadas", [])  # type: ignore[arg-type]
+        )
+        if canciones_recomendadas:
+            st.subheader("Canciones virales de referencia")
+            sug_genero = reporte.get("sugerencia_genero")
+            cambio_genero = isinstance(sug_genero, dict) and bool(sug_genero.get("cambio_recomendado"))
+            if cambio_genero:
+                st.info(str(sug_genero.get("motivo", "")))
+                g_sug = str(sug_genero.get("genero_sugerido", ""))
+                etiqueta_sug = ETIQUETAS_GENEROS.get(g_sug, g_sug)
+                st.caption(f"Pistas virales sugeridas en el estilo recomendado ({etiqueta_sug}):")
             else:
-                st.success("Todas las variables evaluadas se encuentran dentro del rango optimo.")
+                score_audio = float(desglose.get("audio", {}).get("score", 0.0) or 0.0)
+                if score_audio >= 75.0:
+                    st.caption("Tu pista actual ya tiene muy buen potencial; estas son solo alternativas de estilo similar.")
+            cols_canciones = st.columns(len(canciones_recomendadas))
+            for idx, pista in enumerate(canciones_recomendadas):
+                with cols_canciones[idx]:
+                    st.markdown(f"**{pista['artista']} - {pista['cancion']}**")
+                    st.caption(f"{pista['bpm']} BPM | {ETIQUETAS_GENEROS.get(str(pista['genero']), str(pista['genero']))}")
+
+        with st.expander("Ver detalle tecnico y metricas estadisticas", expanded=False):
+            st.metric("Probabilidad Calibrada", f"{float(reporte['probabilidad_global']):.3f}")
+            st.markdown("**Desglose de Fusion Tardia (pesos alfa y ROC-AUC)**")
+            st.dataframe(_construir_tabla_modalidades(desglose), width="stretch", hide_index=True)
+
+            metricas_audio: dict[str, float] = reporte.get("metricas_fisicas_audio", {})  # type: ignore[assignment]
+            if metricas_audio:
+                st.caption(
+                    f"Metricas fisicas detectadas en audio: duracion real {metricas_audio.get('duracion_real_sec')} s, "
+                    f"duracion analizada {metricas_audio.get('duracion_analizada_sec')} s "
+                    f"(offset {metricas_audio.get('offset_analisis_sec')} s), "
+                    f"tempo {metricas_audio.get('tempo_bpm')} BPM, silencio inicial {metricas_audio.get('silencio_inicial_sec')} s."
+                )
+
+            metricas_visuales: dict[str, float] = reporte.get("metricas_visuales_imagen", {})  # type: ignore[assignment]
+            if metricas_visuales:
+                st.caption(
+                    f"Metricas visuales detectadas en portada: brillo medio {metricas_visuales.get('brillo_medio')}, "
+                    f"saturacion media {metricas_visuales.get('saturacion_media')}, "
+                    f"nitidez {metricas_visuales.get('nitidez_laplaciano')}, "
+                    f"rostros detectados {metricas_visuales.get('num_rostros_detectados')}."
+                )
+
+            st.markdown("**Diagnostico contra Umbrales Virales (P25 - P75)**")
+            col_fav, col_mej = st.columns(2)
+            top_favor: list[dict[str, object]] = reporte.get("top_favor", [])  # type: ignore[assignment]
+            top_mejorar: list[dict[str, object]] = reporte.get("top_mejorar", [])  # type: ignore[assignment]
+
+            with col_fav:
+                st.markdown("**Top-3 factores a favor**")
+                if top_favor:
+                    st.dataframe(_construir_tabla_diagnostico(top_favor), width="stretch", hide_index=True)
+                else:
+                    st.info("No se detectaron variables dentro de la banda optima viral.")
+
+            with col_mej:
+                st.markdown("**Top-3 factores a mejorar**")
+                if top_mejorar:
+                    st.dataframe(_construir_tabla_diagnostico(top_mejorar), width="stretch", hide_index=True)
+                else:
+                    st.success("Todas las variables evaluadas se encuentran dentro del rango optimo.")
+
+    with tab_chat:
+        st.subheader("Chat en Vivo sobre tu Publicacion")
+        st.caption(
+            "Asistente acotado exclusivamente a la publicacion analizada, sus metricas, el plan RL y mejoras creativas."
+        )
+        historial_chat: list[dict[str, str]] = st.session_state.setdefault("chat_historial", [])
+        for mensaje in historial_chat:
+            with st.chat_message(mensaje["role"]):
+                st.markdown(mensaje["content"])
+
+        pregunta_usuario = st.chat_input("Pregunta sobre tu publicacion, metricas o plan RL...")
+        if pregunta_usuario:
+            historial_chat.append({"role": "user", "content": pregunta_usuario})
+            with st.chat_message("user"):
+                st.markdown(pregunta_usuario)
+            with st.chat_message("assistant"):
+                respuesta_completa = st.write_stream(
+                    responder_chat_acotado_stream(
+                        pregunta=pregunta_usuario,
+                        reporte=reporte,
+                        plan_rl=plan_rl if isinstance(plan_rl, dict) else None,
+                        historial=historial_chat[:-1],
+                        host=host_inferencia,
+                        modelo=modelo_chat,
+                    )
+                )
+            historial_chat.append({"role": "assistant", "content": str(respuesta_completa)})
 
 
 if __name__ == "__main__":

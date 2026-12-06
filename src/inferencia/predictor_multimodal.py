@@ -25,6 +25,7 @@ from src.inferencia.puente_imagenes_cv import (
     modelos_imagen_disponibles,
     predecir_imagen_cv,
 )
+from src.inferencia.puente_video_mp4 import analizar_video_mp4
 from src.modelos.calibracion_y_ensamble import aplicar_temperatura
 from src.modelos.entrenador_gpu_extremos import RedAudioPLRGRN, RedTextoGMU
 from src.preprocesamiento.limpieza_texto_10_secciones import _extraer_rasgos_lexicos
@@ -1120,6 +1121,132 @@ class MotorInferenciaMultimodal:
             reporte["aviso_imagen"] = aviso_imagen
         return reporte
 
+    def evaluar_video_completo(
+        self,
+        video: str | Path | bytes,
+        plataforma: str = "tiktok",
+        texto: str | None = None,
+        hora_publicacion: int = 18,
+        genero_musical: str = "auto",
+        nombre_archivo_video: str | None = None,
+        imagen_portada: str | Path | bytes | None = None,
+        modelo_ollama: str | None = None,
+        host_ollama: str | None = None,
+    ) -> dict[str, object]:
+        """Evalua un archivo de video integrando audio extraido, keyframes CV, texto y metricas temporales."""
+        plat = str(plataforma).strip().lower()
+        if plat not in PLATAFORMAS_SOPORTADAS:
+            raise ValueError(f"Plataforma no soportada: {plataforma}. Usa {PLATAFORMAS_SOPORTADAS}.")
+
+        info_video = analizar_video_mp4(
+            fuente=video,
+            nombre_archivo=nombre_archivo_video,
+            plataforma=plat,
+        )
+        audio_video = info_video.get("bytes_audio") if info_video.get("audio_disponible") else None
+        keyframes: list[bytes] = list(info_video.get("keyframes_bytes") or [])  # type: ignore[arg-type]
+        portada_elegida = imagen_portada or info_video.get("portada_sugerida_bytes")
+
+        probs_kf: list[float] = []
+        if modelos_imagen_disponibles(plat, dir_modelos=self.dir_modelos) and keyframes:
+            for kf_bytes in keyframes:
+                try:
+                    res_kf = predecir_imagen_cv(
+                        imagen=kf_bytes,
+                        plataforma=plat,
+                        dir_modelos=self.dir_modelos,
+                    )
+                    probs_kf.append(float(res_kf["probabilidad_imagen"]))  # type: ignore[arg-type]
+                except (FileNotFoundError, ValueError):
+                    continue
+
+        prob_media = float(np.mean(probs_kf)) if probs_kf else None
+        prob_max = float(np.max(probs_kf)) if probs_kf else None
+        prob_cv_video = (
+            float(np.clip(0.65 * prob_media + 0.35 * prob_max, 0.0, 1.0))
+            if prob_media is not None and prob_max is not None
+            else None
+        )
+
+        texto_valido = texto.strip() if isinstance(texto, str) and texto.strip() else None
+        p_img_respaldo = 0.5 if (audio_video is None and texto_valido is None and not probs_kf and portada_elegida is None) else None
+
+        reporte = self.predecir(
+            plataforma=plat,
+            texto=texto_valido,
+            hora_publicacion=hora_publicacion,
+            audio=audio_video,  # type: ignore[arg-type]
+            genero_musical=genero_musical,
+            nombre_archivo_audio="audio_video.wav" if audio_video is not None else None,
+            p_imagen=p_img_respaldo,
+            imagen=portada_elegida,  # type: ignore[arg-type]
+            modelo_ollama=modelo_ollama,
+            host_ollama=host_ollama,
+        )
+
+        # Integra el promedio y pico de los keyframes en la rama visual y ajusta por retencion temporal
+        desglose: dict[str, dict[str, float]] = reporte["desglose_modalidades"]  # type: ignore[assignment]
+        if prob_cv_video is not None and "imagen" in desglose:
+            desglose["imagen"]["probabilidad"] = round(prob_cv_video, 6)
+            desglose["imagen"]["score"] = round(prob_cv_video * 100.0, 1)
+            modalidades_recalculo = {
+                mod: (float(info["probabilidad"]), float(info["roc_auc"]))
+                for mod, info in desglose.items()
+            }
+            nueva_fusion = fusionar_probabilidades_tardia(modalidades_recalculo)
+            reporte["probabilidad_global"] = nueva_fusion["probabilidad_global"]
+            reporte["score_global"] = nueva_fusion["score_global"]
+            reporte["nivel_visual"] = nueva_fusion["nivel_visual"]
+            reporte["desglose_modalidades"] = nueva_fusion["desglose"]
+
+        cortes_min = float(info_video.get("cortes_por_minuto", 0.0) or 0.0)
+        energia_mov = float(info_video.get("energia_movimiento", 0.0) or 0.0)
+        silencio_3s = float(info_video.get("silencio_inicial_3s_sec", 0.0) or 0.0)
+        cumple_formato = bool(info_video.get("cumple_formato_plataforma", True))
+
+        factor_retencion = 1.0
+        if silencio_3s > 0.5:
+            factor_retencion -= 0.04
+        if cortes_min >= 8.0 and energia_mov >= 0.02:
+            factor_retencion += 0.03
+        if not cumple_formato:
+            factor_retencion -= 0.03
+        factor_retencion = float(np.clip(factor_retencion, 0.90, 1.08))
+
+        prob_ajustada = float(np.clip(float(reporte["probabilidad_global"]) * factor_retencion, 0.0, 1.0))  # type: ignore[arg-type]
+        reporte["probabilidad_global"] = round(prob_ajustada, 6)
+        reporte["score_global"] = round(100.0 * prob_ajustada, 1)
+        reporte["nivel_visual"] = clasificar_nivel(float(reporte["score_global"]))  # type: ignore[arg-type]
+
+        modalidades_activas = list(reporte.get("modalidades_activas", []))  # type: ignore[arg-type]
+        if "video" not in modalidades_activas:
+            modalidades_activas.append("video")
+        reporte["modalidades_activas"] = modalidades_activas
+
+        reporte["metricas_video"] = {
+            "duracion_sec": info_video["duracion_sec"],
+            "fps": info_video["fps"],
+            "resolucion": info_video["resolucion"],
+            "relacion_aspecto": info_video["relacion_aspecto"],
+            "cumple_formato_plataforma": cumple_formato,
+            "cortes_por_minuto": cortes_min,
+            "energia_movimiento": energia_mov,
+            "gancho_visual_3s": info_video["gancho_visual_3s"],
+            "silencio_inicial_3s_sec": silencio_3s,
+            "volumen_3s_db": info_video["volumen_3s_db"],
+            "num_keyframes": info_video["num_keyframes"],
+            "portada_timestamp_sec": info_video["portada_timestamp_sec"],
+            "score_keyframes_promedio": round(prob_media * 100.0, 1) if prob_media is not None else None,
+            "score_keyframes_maximo": round(prob_max * 100.0, 1) if prob_max is not None else None,
+            "factor_retencion_video": round(factor_retencion, 4),
+        }
+        reporte["portada_sugerida_bytes"] = portada_elegida
+        reporte["keyframes_bytes"] = keyframes
+        if info_video.get("aviso_audio"):
+            reporte["aviso_audio_video"] = info_video["aviso_audio"]
+
+        return reporte
+
 
 _INDICE_CANCIONES_VIRALES: pd.DataFrame | None = None
 _INSTANCIA_MOTOR: MotorInferenciaMultimodal | None = None
@@ -1469,3 +1596,28 @@ def obtener_motor() -> MotorInferenciaMultimodal:
     if _INSTANCIA_MOTOR is None:
         _INSTANCIA_MOTOR = MotorInferenciaMultimodal()
     return _INSTANCIA_MOTOR
+
+
+def evaluar_video_completo(
+    video: str | Path | bytes,
+    plataforma: str = "tiktok",
+    texto: str | None = None,
+    hora_publicacion: int = 18,
+    genero_musical: str = "auto",
+    nombre_archivo_video: str | None = None,
+    imagen_portada: str | Path | bytes | None = None,
+    modelo_ollama: str | None = None,
+    host_ollama: str | None = None,
+) -> dict[str, object]:
+    """Atajo de modulo para evaluar un video completo con el motor multimodal cacheado."""
+    return obtener_motor().evaluar_video_completo(
+        video=video,
+        plataforma=plataforma,
+        texto=texto,
+        hora_publicacion=hora_publicacion,
+        genero_musical=genero_musical,
+        nombre_archivo_video=nombre_archivo_video,
+        imagen_portada=imagen_portada,
+        modelo_ollama=modelo_ollama,
+        host_ollama=host_ollama,
+    )

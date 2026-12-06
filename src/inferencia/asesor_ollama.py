@@ -90,8 +90,8 @@ _ACCIONES_COMPLEMENTARIAS_PLATAFORMA: dict[str, tuple[str, ...]] = {
     "instagram": (
         "Captura la atencion en los primeros 3 segundos con un encuadre limpio y una primera linea directa.",
         "Mantiene un ritmo dinamico entre tomas y texto en pantalla legible.",
-        "Incluye un llamado claro a comentar o guardar la publicacion para impulsar su alcance.",
-        "Usa entre 4 y 6 hashtags relevantes de nicho y categoria al cierre del texto.",
+        "Incluye un llamado claro a comentar o guardar la publicacion sin forzar preguntas artificiales.",
+        "Usa entre 1 y 3 hashtags limpios y especificos al cierre del texto.",
     ),
 }
 
@@ -505,6 +505,105 @@ def _formatear_canciones_referencia(reporte: dict[str, object]) -> list[str]:
     return referencias
 
 
+def _construir_estado_rl_desde_reporte(reporte: dict[str, object]) -> dict[str, float | int | bool | str]:
+    plataforma = str(reporte.get("plataforma", "tiktok")).strip().lower()
+    estado: dict[str, float | int | bool | str] = {"plataforma": plataforma}
+
+    metricas_audio = reporte.get("metricas_fisicas_audio")
+    if isinstance(metricas_audio, dict):
+        if metricas_audio.get("silencio_inicial_sec") is not None:
+            estado["silencio_inicial_seg"] = float(metricas_audio["silencio_inicial_sec"])
+        if metricas_audio.get("loudness") is not None:
+            estado["loudness"] = float(metricas_audio["loudness"])
+        if metricas_audio.get("energy") is not None:
+            estado["energy"] = float(metricas_audio["energy"])
+        if metricas_audio.get("danceability") is not None:
+            estado["danceability"] = float(metricas_audio["danceability"])
+
+    metricas_video = reporte.get("metricas_video")
+    if isinstance(metricas_video, dict) and "silencio_inicial_seg" not in estado:
+        if metricas_video.get("silencio_inicial_3s_sec") is not None:
+            estado["silencio_inicial_seg"] = float(metricas_video["silencio_inicial_3s_sec"])
+
+    texto = str(reporte.get("texto_usuario") or "").strip()
+    if texto:
+        palabras = re.findall(r"\b\w+\b", texto)
+        n_palabras = len(palabras)
+        hashtags = re.findall(r"#\w+", texto)
+        primera_linea = texto.splitlines()[0].strip() if texto.splitlines() else texto
+        estado["num_palabras"] = float(n_palabras)
+        estado["longitud_gancho_50"] = float(min(len(primera_linea), 50))
+        estado["densidad_lexica"] = float(len({p.lower() for p in palabras}) / max(n_palabras, 1))
+        estado["num_hashtags"] = float(len(hashtags))
+        texto_bajo = texto.lower()
+        estado["tiene_cta_texto"] = any(
+            cta in texto_bajo for cta in ("comenta", "guarda", "suscrib", "escribe", "comparte", "?")
+        )
+
+    metricas_img = reporte.get("metricas_visuales_imagen")
+    if isinstance(metricas_img, dict):
+        for clave in ("brillo_medio", "brillo_std", "saturacion_media"):
+            if metricas_img.get(clave) is not None:
+                estado[clave] = float(metricas_img[clave])
+        if metricas_img.get("contraste_centro_borde") is not None:
+            estado["contraste_centro_borde_crudo"] = float(metricas_img["contraste_centro_borde"])
+
+    coherencia = reporte.get("coherencia_multimodal")
+    if isinstance(coherencia, dict) and coherencia.get("coherencia_global") is not None:
+        estado["coherencia_multimodal"] = float(coherencia["coherencia_global"]) / 100.0
+
+    diag_horario = reporte.get("diagnostico_horario")
+    if isinstance(diag_horario, dict) and diag_horario.get("hora_actual") is not None:
+        estado["hora_publicacion"] = float(diag_horario["hora_actual"])
+
+    return estado
+
+
+def obtener_plan_rl_desde_reporte(reporte: dict[str, object]) -> dict[str, object] | None:
+    """Ejecuta el agente RL en CPU con fallback seguro si faltan pesos o dependencias."""
+    try:
+        from src.rl.agente_rl_pytorch import recomendar_plan_rl
+        from src.rl.entorno_viralidad_gym import construir_instruccion_humana
+    except (ImportError, OSError):
+        return None
+
+    plataforma = str(reporte.get("plataforma", "tiktok")).strip().lower()
+    estado_dict = _construir_estado_rl_desde_reporte(reporte)
+    try:
+        plan = recomendar_plan_rl(estado_dict, plataforma=plataforma, max_acciones=3)
+    except (FileNotFoundError, RuntimeError, ValueError, OSError):
+        return None
+
+    acciones = plan.get("acciones")
+    if isinstance(acciones, list):
+        for item in acciones:
+            if isinstance(item, dict) and "instruccion" not in item:
+                id_acc = int(item.get("id_accion", 0))
+                item["instruccion"] = construir_instruccion_humana(id_acc, plataforma=plataforma)
+    return plan
+
+
+def _extraer_acciones_rl_texto(plan_rl: dict[str, object] | None, plataforma: str) -> list[str]:
+    if not isinstance(plan_rl, dict):
+        return []
+    acciones = plan_rl.get("acciones")
+    if not isinstance(acciones, list):
+        return []
+
+    instrucciones: list[str] = []
+    for item in acciones:
+        if not isinstance(item, dict):
+            continue
+        if int(item.get("id_accion", 0)) == 0:
+            continue
+        texto = str(item.get("instruccion") or item.get("accion") or "").strip()
+        if texto and texto not in instrucciones:
+            instrucciones.append(texto)
+        if len(instrucciones) >= 3:
+            break
+    return instrucciones
+
+
 def construir_prompt_asesor(reporte: dict[str, object]) -> tuple[str, str]:
     """Genera el prompt de sistema y el JSON de entrada con los ajustes prioritarios."""
     acciones_editor = obtener_acciones_editor(reporte)
@@ -533,7 +632,19 @@ def construir_prompt_asesor(reporte: dict[str, object]) -> tuple[str, str]:
             resumen_compacto["descripcion_imagen_actual"] = desc_imagen
 
     resumen_compacto["horario_ya_es_optimo"] = horario_optimo
-    resumen_compacto["ajustes_prioritarios"] = acciones_editor
+    plan_rl = reporte.get("plan_rl")
+    if not isinstance(plan_rl, dict):
+        plan_rl = obtener_plan_rl_desde_reporte(reporte)
+    acciones_rl_prioritarias = _extraer_acciones_rl_texto(plan_rl, str(reporte.get("plataforma", "youtube")))
+    if acciones_rl_prioritarias:
+        resumen_compacto["acciones_rl_obligatorias"] = acciones_rl_prioritarias
+        ajustes_unificados = list(acciones_rl_prioritarias)
+        for item in acciones_editor:
+            if item not in ajustes_unificados:
+                ajustes_unificados.append(item)
+        resumen_compacto["ajustes_prioritarios"] = ajustes_unificados[:8]
+    else:
+        resumen_compacto["ajustes_prioritarios"] = acciones_editor
 
     sug_gen_raw = reporte.get("sugerencia_genero") or {}
     sug_gen = sug_gen_raw if isinstance(sug_gen_raw, dict) else {}
@@ -725,7 +836,7 @@ _HASHTAGS_POR_GENERO: dict[str, tuple[str, str]] = {
 _GUIAS_PLATAFORMA_COPY: dict[str, str] = {
     "youtube": "Titulo llamativo de 50-70 caracteres + descripcion de 2 parrafos con valor concreto, llamado a suscribirse/comentar y 3 hashtags al final.",
     "tiktok": "Gancho corto de 1 linea + caption agil de 2-3 lineas con pregunta directa y 4 a 6 hashtags de nicho y alcance.",
-    "instagram": "Primera linea gancho + descripcion clara de 2-4 lineas con llamado a comentar/guardar y 5 a 7 hashtags relevantes de nicho.",
+    "instagram": "1-2 lineas directas y limpias (10-25 palabras) con valor claro, llamado natural sin forzar preguntas artificiales y 1 a 3 hashtags especificos al final.",
 }
 
 _PALABRAS_ENFOQUE_TEXTO = (
@@ -803,6 +914,8 @@ def _hashtags_respaldo(plataforma: str, genero: str) -> tuple[str, ...]:
             etiquetas.append(candidato)
         if len(etiquetas) >= 4:
             break
+    if plataforma == "instagram":
+        return tuple(etiquetas[:3])
     return tuple(etiquetas[:4])
 
 
@@ -856,7 +969,11 @@ def _extraer_directivas_editoriales(recomendaciones: list[str], plataforma: str)
     if any(p in texto_unido for p in ("pregunta", "comentar", "llamado")):
         directivas.append("Cerrar con una pregunta o llamado a la accion breve.")
 
-    bloque_tags = "3 a 4 hashtags" if plataforma == "youtube" else "4 a 6 hashtags"
+    bloque_tags = (
+        "1 a 3 hashtags limpios"
+        if plataforma == "instagram"
+        else ("3 a 4 hashtags" if plataforma == "youtube" else "4 a 6 hashtags")
+    )
     if not directivas or any(p in texto_unido for p in ("hashtag", "etiqueta")):
         directivas.append(f"Ampliar contexto del borrador y agregar {bloque_tags}.")
     return directivas[:2]
@@ -892,6 +1009,10 @@ def generar_ejemplo_descripcion(
     genero = str(reporte.get("genero_musical") or "").strip()
     datos_obligatorios = _extraer_datos_obligatorios(base_texto)
     enfoque_editorial = _extraer_directivas_editoriales(recomendaciones, plataforma)
+    plan_rl = reporte.get("plan_rl")
+    if not isinstance(plan_rl, dict):
+        plan_rl = obtener_plan_rl_desde_reporte(reporte)
+    acciones_rl = _extraer_acciones_rl_texto(plan_rl, plataforma)
     ajustes_correctivos = [
         str(item).strip()
         for item in (instrucciones_extra or [])
@@ -906,6 +1027,8 @@ def generar_ejemplo_descripcion(
         "guia_plataforma": _GUIAS_PLATAFORMA_COPY.get(plataforma, _GUIAS_PLATAFORMA_COPY["youtube"]),
         "enfoque_editorial": enfoque_editorial,
     }
+    if acciones_rl:
+        entrada["acciones_rl_prioritarias"] = acciones_rl
     if ajustes_correctivos:
         entrada["ajustes_correctivos"] = ajustes_correctivos
 
@@ -927,7 +1050,7 @@ def generar_ejemplo_descripcion(
         "   - Si el borrador es contenido normal (tutorial, musica, rutina, historia, reseña), escribe como creador cercano que aporta valor o entretenimiento. No uses frases de tienda ni de venta.\n"
         "   - Si el borrador es venta, servicio o promocion, escribe de forma clara, atractiva y confiable, destacando el dato clave y cerrando con una invitacion directa a escribir o consultar.\n"
         "4. `titulo_o_gancho`: debe mejorar claramente el borrador original con una frase llamativa y directa; nunca copies el borrador identico palabra por palabra.\n"
-        "5. `descripcion_optimizada`: sigue `guia_plataforma` e incluye un llamado a la accion natural (comentar, guardar, suscribirse o escribir segun el caso) seguido de un salto de linea y un bloque de 4 a 6 hashtags estrategicos bien escritos (combinando tema especifico, categoria y audiencia en la plataforma). En YouTube usa 3 a 4 hashtags; en Instagram y TikTok usa 4 a 6 hashtags.\n"
+        "5. `descripcion_optimizada`: sigue `guia_plataforma` y prioriza `acciones_rl_prioritarias` si estan presentes. En YouTube usa 3 a 4 hashtags; en TikTok usa 4 a 6 hashtags; en Instagram usa 1 a 2 lineas directas (10-25 palabras) y 1 a 3 hashtags limpios sin forzar preguntas artificiales.\n"
         "6. Prohibido usar emojis y prohibido escribir meta-frases de plantilla como \"gancho impactante\", \"descripcion atractiva\" o \"llamado a la accion\".\n"
         "7. Respeta el clima, ambiente y tono real del borrador y la foto; prohibido inventar elementos contradictorios (como estrellas o ambiente festivo de baile en una escena lluviosa o tranquila).\n"
         f"{regla_correctiva}\n"
@@ -935,8 +1058,8 @@ def generar_ejemplo_descripcion(
         "Entrada: {\"plataforma\": \"tiktok\", \"borrador_usuario\": \"Probando un cover en acustico despues de clases, que les parece?\", \"datos_obligatorios\": [], \"genero_musical\": \"acustico_folk\", \"guia_plataforma\": \"Gancho corto de 1 linea + caption agil de 2-3 lineas con pregunta directa y 4 a 6 hashtags de nicho y alcance.\"}\n"
         "Salida: {\"titulo_o_gancho\": \"Asi suena este cover acustico grabado apenas sali de clases\", \"descripcion_optimizada\": \"Despues de un dia largo de estudio, nada mejor que agarrar la guitarra y sacar esta version en acustico sin filtros.\\n\\n¿Que otra cancion te gustaria escuchar en el proximo video? Dejala en los comentarios y guarda este clip si te gusto.\\n\\n#CoverAcustico #MusicaEnVivo #GuitarraAcustica #MusicosEnTikTok #TalentoMusical\"}\n\n"
         "Ejemplo 2 (publicacion comercial - Instagram):\n"
-        "Entrada: {\"plataforma\": \"instagram\", \"borrador_usuario\": \"Gutarra a $200 Comprala\", \"datos_obligatorios\": [\"$200\"], \"genero_musical\": \"rock\", \"guia_plataforma\": \"Primera linea gancho + descripcion clara de 2-4 lineas con llamado a comentar/guardar y 4 a 6 hashtags relevantes de nicho.\"}\n"
-        "Salida: {\"titulo_o_gancho\": \"Guitarra electrica disponible por $200, lista para sonar hoy mismo\", \"descripcion_optimizada\": \"Si buscas una guitarra electrica a un precio accesible para empezar a tocar o sumar a tu equipo, esta opcion esta disponible por $200.\\n\\nEscribeme por mensaje directo o comenta abajo si quieres conocer mas detalles o coordinar para verla.\\n\\n#GuitarraElectrica #InstrumentosMusicales #MusicaRock #Guitarristas #RockEnEspanol\"}"
+        "Entrada: {\"plataforma\": \"instagram\", \"borrador_usuario\": \"Gutarra a $200 Comprala\", \"datos_obligatorios\": [\"$200\"], \"genero_musical\": \"rock\", \"guia_plataforma\": \"1-2 lineas directas y limpias (10-25 palabras) con valor claro, llamado natural sin forzar preguntas artificiales y 1 a 3 hashtags especificos al final.\"}\n"
+        "Salida: {\"titulo_o_gancho\": \"Guitarra electrica disponible por $200, lista para sonar hoy mismo\", \"descripcion_optimizada\": \"Guitarra electrica cuidada y lista para tocar por $200; escribeme por mensaje directo para verla.\\n\\n#GuitarraElectrica #MusicaRock\"}"
     )
 
     base = normalizar_host_ollama(host)
@@ -951,8 +1074,8 @@ def generar_ejemplo_descripcion(
         num_predict=520,
     )
 
-    # En reintentos correctivos se permite bajar de 3 hashtags (por ejemplo, YouTube penaliza su exceso)
-    min_tags = 0 if (permitir_pocos_hashtags or ajustes_correctivos) else 3
+    # En reintentos correctivos se permite bajar de 3 hashtags (YouTube penaliza exceso; Instagram usa 1-3)
+    min_tags = 0 if (permitir_pocos_hashtags or ajustes_correctivos) else (1 if plataforma == "instagram" else 3)
     try:
         datos = _peticion_json(f"{base}/api/chat", cuerpo, timeout_sec)
         contenido = str(datos.get("message", {}).get("content", "")).strip()
@@ -1196,10 +1319,16 @@ def generar_y_validar_descripcion(
 
     score_proyectado = round(mejor_score, 1)
     delta = round(score_proyectado - score_actual, 1) if score_actual is not None else 0.0
+    original_supera = bool(score_actual is not None and delta <= 0.0)
     mejor_candidato["score_texto_actual"] = score_actual
     mejor_candidato["score_texto_proyectado"] = score_proyectado
     mejor_candidato["delta_score_texto"] = delta
     mejor_candidato["mejora_verificada"] = bool(score_actual is not None and delta > 0.0)
+    mejor_candidato["original_supera_candidatos"] = original_supera
+    if original_supera:
+        mejor_candidato["aviso_transparencia"] = (
+            "Tu borrador original supera a los candidatos generados; conviene conservar el texto actual."
+        )
     mejor_candidato["intentos_realizados"] = intentos_realizados
     mejor_candidato["ajustes_aplicados"] = ajustes_ganadores
     return mejor_candidato
@@ -1412,3 +1541,199 @@ def generar_prompt_imagen(
         "instruccion_edicion_es": instruccion_respaldo,
         "aviso": f"Ollama no disponible; se genero una guia visual de respaldo. {motivo}",
     }
+
+
+_PALABRAS_DOMINIO_CHAT = (
+    "publicacion",
+    "video",
+    "audio",
+    "musica",
+    "cancion",
+    "portada",
+    "imagen",
+    "miniatura",
+    "texto",
+    "copy",
+    "descripcion",
+    "titulo",
+    "hashtag",
+    "gancho",
+    "score",
+    "puntaje",
+    "viral",
+    "engagement",
+    "rl",
+    "plan",
+    "accion",
+    "acciones",
+    "plataforma",
+    "youtube",
+    "tiktok",
+    "instagram",
+    "retencion",
+    "corte",
+    "cortes",
+    "aspecto",
+    "hora",
+    "horario",
+    "coherencia",
+    "shap",
+    "umbral",
+    "mejora",
+    "mejorar",
+    "editar",
+    "edicion",
+)
+
+_PALABRAS_FUERA_DOMINIO_CHAT = (
+    "clima",
+    "temperatura",
+    "lluvia",
+    "receta",
+    "cocina",
+    "politica",
+    "elecciones",
+    "presidente",
+    "futbol",
+    "partido",
+    "chiste",
+    "poema",
+    "codigo python",
+    "javascript",
+    "sql",
+    "ecuacion",
+    "integral",
+    "derivada",
+    "capital de",
+    "horoscopo",
+    "loteria",
+)
+
+MENSAJE_GUARDRAIL_CHAT = (
+    "Solo puedo responder consultas sobre la publicacion analizada, sus metricas, "
+    "el plan RL y mejoras creativas antes de publicar. ¿Que aspecto de tu publicacion quieres revisar?"
+)
+
+
+def _es_consulta_fuera_de_dominio(pregunta: str) -> bool:
+    texto = pregunta.strip().lower()
+    if not texto:
+        return False
+    tiene_dominio = any(p in texto for p in _PALABRAS_DOMINIO_CHAT)
+    tiene_fuera = any(p in texto for p in _PALABRAS_FUERA_DOMINIO_CHAT)
+    return tiene_fuera and not tiene_dominio
+
+
+def responder_chat_acotado_stream(
+    pregunta: str,
+    reporte: dict[str, object],
+    plan_rl: dict[str, object] | None = None,
+    historial: list[dict[str, str]] | None = None,
+    host: str | None = None,
+    modelo: str | None = None,
+    timeout_sec: float = settings.OLLAMA_TIMEOUT_SEC,
+):
+    """Responde en streaming sobre la publicacion analizada aplicando guardrail estricto de dominio."""
+    consulta = str(pregunta or "").strip()
+    if not consulta:
+        yield "Escribe una pregunta sobre tu publicacion, sus metricas o el plan RL."
+        return
+
+    if _es_consulta_fuera_de_dominio(consulta):
+        yield MENSAJE_GUARDRAIL_CHAT
+        return
+
+    plan_efectivo = plan_rl if isinstance(plan_rl, dict) else obtener_plan_rl_desde_reporte(reporte)
+    resumen_contexto: dict[str, object] = {
+        "plataforma": reporte.get("plataforma", "tiktok"),
+        "score_global": reporte.get("score_global"),
+        "nivel_visual": reporte.get("nivel_visual"),
+        "modalidades_activas": reporte.get("modalidades_activas", []),
+        "desglose_modalidades": reporte.get("desglose_modalidades", {}),
+        "texto_usuario": reporte.get("texto_usuario", ""),
+        "top_favor": [item.get("detalle") for item in list(reporte.get("top_favor") or [])[:3] if isinstance(item, dict)],
+        "top_mejorar": [item.get("detalle") for item in list(reporte.get("top_mejorar") or [])[:4] if isinstance(item, dict)],
+    }
+    if isinstance(reporte.get("metricas_video"), dict):
+        resumen_contexto["metricas_video"] = reporte["metricas_video"]
+    if isinstance(plan_efectivo, dict):
+        resumen_contexto["plan_rl"] = {
+            "score_inicial": plan_efectivo.get("score_inicial"),
+            "score_esperado": plan_efectivo.get("score_esperado"),
+            "acciones": plan_efectivo.get("acciones", []),
+        }
+
+    prompt_sistema = (
+        "Eres el asesor de edicion y estrategia de viralidad de esta aplicacion. "
+        "Responde en espanol claro, directo y sin emojis, usando EXCLUSIVAMENTE los datos de la publicacion analizada.\n"
+        "REGLA ESTRICTA DE DOMINIO: Si el usuario pregunta sobre cualquier tema ajeno a la publicacion analizada "
+        "(clima, politica, programacion general, recetas, tareas escolares o trivia), responde exactamente con una negativa "
+        "corta indicando que solo puedes ayudar con la publicacion actual y redirige al analisis.\n\n"
+        f"Contexto de la publicacion:\n{json.dumps(resumen_contexto, ensure_ascii=False)}"
+    )
+
+    mensajes: list[dict[str, str]] = [{"role": "system", "content": prompt_sistema}]
+    if historial:
+        for turno in historial[-6:]:
+            rol = str(turno.get("role", "")).strip()
+            contenido_turno = str(turno.get("content", "")).strip()
+            if rol in ("user", "assistant") and contenido_turno:
+                mensajes.append({"role": rol, "content": contenido_turno})
+    mensajes.append({"role": "user", "content": consulta})
+
+    modelo_uso = modelo or settings.OLLAMA_MODEL
+    base = normalizar_host_ollama(host)
+    cuerpo: dict[str, object] = {
+        "model": modelo_uso,
+        "messages": mensajes,
+        "stream": True,
+        "keep_alive": "3m",
+        "options": {
+            "temperature": 0.25,
+            "num_ctx": 4096,
+            "num_predict": 450,
+        },
+    }
+    if str(modelo_uso).strip().lower().startswith("qwen3"):
+        cuerpo["think"] = False
+
+    solicitud = urllib.request.Request(
+        url=f"{base}/api/chat",
+        data=json.dumps(cuerpo).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": "PredictorViralidad/1.0",
+        },
+        method="POST",
+    )
+
+    try:
+        emitido = False
+        with urllib.request.urlopen(solicitud, timeout=timeout_sec) as respuesta:
+            for linea_bytes in respuesta:
+                linea = linea_bytes.decode("utf-8", errors="ignore").strip()
+                if not linea:
+                    continue
+                try:
+                    evento = json.loads(linea)
+                except ValueError:
+                    continue
+                trozo = str(evento.get("message", {}).get("content", ""))
+                trozo_limpio = PATRON_EMOJIS.sub("", trozo)
+                if trozo_limpio:
+                    emitido = True
+                    yield trozo_limpio
+                if evento.get("done"):
+                    break
+        if not emitido:
+            yield "No se recibio respuesta del servidor Ollama para esta consulta."
+    except (urllib.error.HTTPError, urllib.error.URLError, socket.timeout, TimeoutError, ValueError, OSError):
+        score_g = reporte.get("score_global", "N/A")
+        plat = reporte.get("plataforma", "tiktok")
+        acciones_txt = _extraer_acciones_rl_texto(plan_efectivo, str(plat))
+        resumen_acciones = "; ".join(acciones_txt) if acciones_txt else "revisar los factores principales de mejora"
+        yield (
+            f"El servidor Ollama no esta disponible en este momento. "
+            f"Tu publicacion en {plat} tiene un score actual de {score_g}/100; "
+            f"las prioridades recomendadas son: {resumen_acciones}."
+        )
