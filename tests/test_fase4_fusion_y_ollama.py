@@ -25,6 +25,7 @@ from src.inferencia.asesor_ollama import (
     generar_ejemplo_descripcion,
     generar_prompt_imagen,
     generar_recomendaciones_asesor,
+    generar_y_validar_descripcion,
     normalizar_host_ollama,
     verificar_estado_ollama,
 )
@@ -1379,6 +1380,200 @@ def test_notebook_colab_servidor_ollama_gpu_valido() -> None:
     )
     assert "--http-host-header=localhost:11434" in texto_completo
     assert not re.search(r"[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0001F1E6-\U0001F1FF]", texto_completo)
+
+
+def test_generar_y_validar_descripcion_elige_mejor_candidato(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class RespuestaFalsa:
+        def __init__(self, carga: dict) -> None:
+            self._datos = json.dumps(carga).encode("utf-8")
+
+        def read(self) -> bytes:
+            return self._datos
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args) -> None:
+            return None
+
+    class MotorTextoFalso:
+        def predecir(self, plataforma: str = "youtube", texto: str | None = None, hora_publicacion: int = 18):
+            txt = str(texto or "")
+            n_tags = len(re.findall(r"#\w+", txt))
+            if plataforma == "youtube" and n_tags >= 3:
+                score = 34.0
+                top_mejorar = [{"variable": "num_hashtags", "estado": "por_encima"}]
+            elif "detalles" in txt.lower() and n_tags == 0:
+                score = 62.5
+                top_mejorar = []
+            else:
+                score = 48.0
+                top_mejorar = []
+            return {
+                "plataforma": plataforma,
+                "score_global": score,
+                "desglose_modalidades": {"texto": {"score": score, "probabilidad": score / 100.0}},
+                "top_mejorar": top_mejorar,
+            }
+
+    llamadas_ollama: list[dict[str, object]] = []
+
+    def urlopen_reintento_youtube(req, timeout=10):
+        carga = json.loads(req.data.decode("utf-8"))
+        usuario = json.loads(carga["messages"][1]["content"])
+        llamadas_ollama.append(usuario)
+        if len(llamadas_ollama) == 1:
+            return RespuestaFalsa(
+                {
+                    "message": {
+                        "content": json.dumps(
+                            {
+                                "titulo_o_gancho": "Aprende guitarra desde cero hoy mismo",
+                                "descripcion_optimizada": (
+                                    "Guia paso a paso para tus primeros acordes.\n\n"
+                                    "Comenta cual cancion quieres aprender.\n"
+                                    "#guitarra #tutorial #musica #acordes"
+                                ),
+                            },
+                            ensure_ascii=False,
+                        )
+                    }
+                }
+            )
+        assert "ajustes_correctivos" in usuario
+        assert any("0-2" in str(a) for a in usuario["ajustes_correctivos"])
+        return RespuestaFalsa(
+            {
+                "message": {
+                    "content": json.dumps(
+                        {
+                            "titulo_o_gancho": "Aprende tus primeros acordes en guitarra sin frustrarte",
+                            "descripcion_optimizada": (
+                                "En este video te muestro detalles claros para dominar los cambios "
+                                "basicos de acordes desde tu primera practica.\n\n"
+                                "Cuentame en los comentarios que cancion te gustaria tocar primero."
+                            ),
+                        },
+                        ensure_ascii=False,
+                    )
+                }
+            }
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen_reintento_youtube)
+    motor = MotorTextoFalso()
+    reporte_yt = {
+        "plataforma": "youtube",
+        "texto_usuario": "Tutorial basico de guitarra para principiantes",
+        "desglose_modalidades": {"texto": {"score": 45.0}},
+        "diagnostico_horario": {"hora_actual": 16},
+    }
+    res = generar_y_validar_descripcion(
+        reporte_yt,
+        ["Amplia la descripcion.", "Incluye un llamado a comentar."],
+        motor=motor,
+        intentos=2,
+    )
+    assert res["exito"] is True
+    assert res["intentos_realizados"] == 2
+    assert res["score_texto_actual"] == 45.0
+    assert res["score_texto_proyectado"] == 62.5
+    assert res["delta_score_texto"] == 17.5
+    assert res["mejora_verificada"] is True
+    assert "#" not in str(res["descripcion_optimizada"])
+
+    # Si ningun candidato supera al original, conserva el de mayor score proyectado
+    class MotorSiempreAltoOriginal:
+        def predecir(self, plataforma: str = "tiktok", texto: str | None = None, hora_publicacion: int = 18):
+            txt = str(texto or "")
+            score = 52.0 if "segundo intento" in txt.lower() else 41.0
+            return {
+                "plataforma": plataforma,
+                "score_global": score,
+                "desglose_modalidades": {"texto": {"score": score}},
+                "top_mejorar": [{"variable": "num_palabras", "estado": "por_encima"}],
+            }
+
+    intento_idx = 0
+
+    def urlopen_dos_peores(req, timeout=10):
+        nonlocal intento_idx
+        intento_idx += 1
+        cuerpo = (
+            "Primer candidato con enfoque inicial\n\n#uno #dos #tres"
+            if intento_idx == 1
+            else "Segundo intento mas equilibrado para la audiencia\n\n#uno #dos"
+        )
+        return RespuestaFalsa(
+            {
+                "message": {
+                    "content": json.dumps(
+                        {
+                            "titulo_o_gancho": f"Titulo candidato {intento_idx}",
+                            "descripcion_optimizada": cuerpo,
+                        },
+                        ensure_ascii=False,
+                    )
+                }
+            }
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen_dos_peores)
+    res_sin_mejora = generar_y_validar_descripcion(
+        {
+            "plataforma": "tiktok",
+            "texto_usuario": "Texto original muy fuerte",
+            "desglose_modalidades": {"texto": {"score": 78.0}},
+        },
+        ["Mejora el gancho."],
+        motor=MotorSiempreAltoOriginal(),
+        intentos=2,
+    )
+    assert res_sin_mejora["intentos_realizados"] == 2
+    assert res_sin_mejora["score_texto_actual"] == 78.0
+    assert res_sin_mejora["score_texto_proyectado"] == 52.0
+    assert res_sin_mejora["delta_score_texto"] == -26.0
+    assert res_sin_mejora["mejora_verificada"] is False
+    assert "Titulo candidato 2" in str(res_sin_mejora["titulo_o_gancho"])
+
+    # Salida temprana en el primer intento si ya mejora la nota
+    intento_rapido = 0
+
+    def urlopen_exito_rapido(req, timeout=10):
+        nonlocal intento_rapido
+        intento_rapido += 1
+        return RespuestaFalsa(
+            {
+                "message": {
+                    "content": json.dumps(
+                        {
+                            "titulo_o_gancho": "Gancho optimizado en un paso",
+                            "descripcion_optimizada": "Detalles claros del tutorial.\n\n#uno #dos #tres",
+                        },
+                        ensure_ascii=False,
+                    )
+                }
+            }
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen_exito_rapido)
+    res_rapido = generar_y_validar_descripcion(
+        {
+            "plataforma": "instagram",
+            "texto_usuario": "Borrador corto",
+            "desglose_modalidades": {"texto": {"score": 30.0}},
+        },
+        ["Amplia la descripcion."],
+        motor=MotorTextoFalso(),
+        intentos=2,
+    )
+    assert intento_rapido == 1
+    assert res_rapido["intentos_realizados"] == 1
+    assert res_rapido["mejora_verificada"] is True
+    assert res_rapido["delta_score_texto"] == 18.0
+
 
 
 
