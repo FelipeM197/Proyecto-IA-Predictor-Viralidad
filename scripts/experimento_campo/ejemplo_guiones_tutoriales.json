@@ -1,0 +1,74 @@
+[
+  {
+    "id": "tut_01_list_comprehension",
+    "titulo_gancho": "Deja de usar bucles for lentos en Python",
+    "subtitulo": "Tip practico de rendimiento y legibilidad",
+    "tarjetas": [
+      {
+        "encabezado": "Forma tradicional",
+        "codigo": "cuadrados = []\nfor x in range(1000):\n    cuadrados.append(x * x)",
+        "nota": "Ocupa mas lineas y crea llamadas repetidas a append."
+      },
+      {
+        "encabezado": "List comprehension",
+        "codigo": "cuadrados = [x * x for x in range(1000)]",
+        "nota": "Mas rapida en CPython y facil de leer de un vistazo."
+      },
+      {
+        "encabezado": "Con filtro integrado",
+        "codigo": "pares = [x * x for x in range(1000) if x % 2 == 0]",
+        "nota": "Combina transformacion y filtrado en una sola expresion."
+      }
+    ],
+    "cierre_cta": "Guarda este tip y sigueme para mas Python practico.",
+    "narracion": "Deja de usar bucles for lentos en Python. Con list comprehensions puedes transformar y filtrar listas en una sola linea de forma mas rapida y limpia."
+  },
+  {
+    "id": "tut_02_escalado_sin_fuga",
+    "titulo_gancho": "El error que arruina tu modelo de Machine Learning",
+    "subtitulo": "Evita la fuga de datos al normalizar",
+    "tarjetas": [
+      {
+        "encabezado": "Error comun (data leakage)",
+        "codigo": "scaler = StandardScaler()\nX_esc = scaler.fit_transform(X)\nX_train, X_test = train_test_split(X_esc)",
+        "nota": "El escalador ve la media y varianza del conjunto de prueba."
+      },
+      {
+        "encabezado": "Separar antes de ajustar",
+        "codigo": "X_train, X_test = train_test_split(X)\nX_train_esc = scaler.fit_transform(X_train)\nX_test_esc = scaler.transform(X_test)",
+        "nota": "Calcula parametros solo con entrenamiento."
+      },
+      {
+        "encabezado": "Forma profesional con Pipeline",
+        "codigo": "modelo = make_pipeline(\n    StandardScaler(),\n    LogisticRegression()\n)\nmodelo.fit(X_train, y_train)",
+        "nota": "Garantiza cero fuga incluso en validacion cruzada."
+      }
+    ],
+    "cierre_cta": "Comparte este video con quien entrena modelos en Python.",
+    "narracion": "Este error silencioso arruina la evaluacion de tu modelo. Nunca escales todo el dataset antes de dividir. Usa un Pipeline de scikit-learn para evitar la fuga de datos."
+  },
+  {
+    "id": "tut_03_pathlib_json",
+    "titulo_gancho": "Olvida os.path y maneja archivos asi en Python",
+    "subtitulo": "Rutas limpias y portables con pathlib",
+    "tarjetas": [
+      {
+        "encabezado": "Estilo antiguo con os.path",
+        "codigo": "import os\nruta = os.path.join('datos', 'salida.json')",
+        "nota": "Verboso cuando encadenas directorios y extensiones."
+      },
+      {
+        "encabezado": "Rutas modernas con Path",
+        "codigo": "from pathlib import Path\nruta = Path('datos') / 'salida.json'\nruta.parent.mkdir(parents=True, exist_ok=True)",
+        "nota": "El operador barra funciona igual en Windows y Linux."
+      },
+      {
+        "encabezado": "Lectura directa de JSON",
+        "codigo": "import json\ndatos = json.loads(ruta.read_text(encoding='utf-8'))",
+        "nota": "Codigo compacto, claro y sin fugas de descriptores."
+      }
+    ],
+    "cierre_cta": "Guarda esta plantilla para tu proximo script.",
+    "narracion": "Deja atras os.path en Python. Con pathlib puedes construir rutas portables, crear carpetas y leer archivos JSON en un par de lineas limpias."
+  }
+]
