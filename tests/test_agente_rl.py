@@ -15,6 +15,7 @@ from src.rl.entorno_viralidad_gym import (
     DIM_ESTADO,
     NUM_ACCIONES,
     EntornoViralidadGym,
+    acciones_bloqueadas_por_modalidades,
     construir_estado_desde_diccionario,
 )
 
@@ -207,9 +208,114 @@ def test_notebook_colab_json_valido():
     assert "Proyecto-IA-Predictor-Viralidad.git" in texto_codigo
     assert "curvas_entrenamiento.png" in texto_codigo
     assert "reporte_experimento.json" in texto_codigo
+    assert "ITERACION = 2" in texto_codigo
+    assert "1500" in texto_codigo
+    assert "usar_action_masking" in texto_codigo
+    assert "validacion_fija" in texto_codigo
 
     ruta_bitacora = Path("modelos_guardados/bitacora_experimentos_colab.json")
     assert ruta_bitacora.exists()
     bitacora = json.loads(ruta_bitacora.read_text(encoding="utf-8"))
     assert bitacora["experimento"] == "rl_viralidad"
     assert isinstance(bitacora["iteraciones"], list)
+
+
+def test_action_masking_bloquea_acciones_por_modalidad(tmp_path):
+    assert acciones_bloqueadas_por_modalidades(None) == set()
+    assert acciones_bloqueadas_por_modalidades({"texto", "imagen"}) == {2, 3}
+    assert acciones_bloqueadas_por_modalidades({"texto", "audio"}) == {6, 7}
+    assert acciones_bloqueadas_por_modalidades({"audio", "imagen"}) == {4, 5}
+    assert acciones_bloqueadas_por_modalidades({"texto"}) == {2, 3, 6, 7}
+    assert acciones_bloqueadas_por_modalidades({"video", "texto"}) == set()
+
+    entorno = EntornoViralidadGym(max_pasos=3, semilla=11, modalidades_activas={"texto"})
+    _, info_ini = entorno.reset()
+    assert set(info_ini["acciones_bloqueadas"]) == {2, 3, 6, 7}
+    _, recompensa_bloq, _, _, info_bloq = entorno.step(2)
+    assert info_bloq["es_bloqueada"] is True
+    assert recompensa_bloq < 0.0
+
+    ruta_pt = tmp_path / "politica_masking.pt"
+    entrenar_agente_rl(
+        episodios=30,
+        semilla=15,
+        dispositivo="cpu",
+        ruta_guardado=ruta_pt,
+        usar_action_masking=True,
+        evaluar_cada=15,
+        n_estados_validacion=10,
+        silencioso=True,
+    )
+
+    estado_debil = {
+        "loudness": -18.0,
+        "silencio_inicial_seg": 2.0,
+        "num_palabras": 6,
+        "longitud_gancho_50": 15,
+        "num_hashtags": 0,
+        "tiene_cta_texto": False,
+        "brillo_medio": 0.18,
+        "contraste_centro_borde_crudo": -0.20,
+        "coherencia_multimodal": 0.25,
+        "hora_publicacion": 3,
+    }
+
+    plan_sin_audio = recomendar_plan_rl(
+        estado_debil,
+        ruta_pesos=ruta_pt,
+        plataforma="tiktok",
+        modalidades_activas={"texto", "imagen"},
+    )
+    assert {p["id_accion"] for p in plan_sin_audio["acciones"]}.isdisjoint({2, 3})
+
+    plan_sin_imagen = recomendar_plan_rl(
+        estado_debil,
+        ruta_pesos=ruta_pt,
+        plataforma="tiktok",
+        modalidades_activas={"audio", "texto"},
+    )
+    assert {p["id_accion"] for p in plan_sin_imagen["acciones"]}.isdisjoint({6, 7})
+
+    plan_solo_texto = recomendar_plan_rl(
+        estado_debil,
+        ruta_pesos=ruta_pt,
+        plataforma="instagram",
+        modalidades_activas={"texto"},
+    )
+    assert {p["id_accion"] for p in plan_solo_texto["acciones"]}.issubset({0, 1, 4, 5})
+
+
+def test_recomendar_plan_rl_incluye_instruccion_humana_y_compatibilidad():
+    plan_retro = recomendar_plan_rl(
+        {"loudness": -13.0, "hora_publicacion": 2, "num_palabras": 5, "num_hashtags": 0},
+        RUTA_PESOS_DEFECTO,
+        "youtube",
+        3,
+    )
+    assert plan_retro["modalidades_activas"] is None
+    assert len(plan_retro["acciones"]) >= 1
+    assert len(plan_retro["resumen_instrucciones"]) == len(plan_retro["acciones"])
+    for paso in plan_retro["acciones"]:
+        assert isinstance(paso["instruccion_humana"], str)
+        assert len(paso["instruccion_humana"]) >= 15
+
+
+def test_evaluacion_determinista_validacion_fija(tmp_path):
+    ruta_pt = tmp_path / "politica_val.pt"
+    _, historial = entrenar_agente_rl(
+        episodios=50,
+        semilla=42,
+        dispositivo="cpu",
+        ruta_guardado=ruta_pt,
+        usar_action_masking=True,
+        evaluar_cada=25,
+        n_estados_validacion=10,
+        silencioso=True,
+    )
+    val = historial["validacion_fija"]
+    assert len(val) == 2
+    assert [v["episodio"] for v in val] == [25, 50]
+    for bloque in val:
+        assert np.isfinite(bloque["recompensa_media"])
+        assert np.isfinite(bloque["delta_score_medio"])
+        assert 0.0 <= bloque["pct_cruces_alto"] <= 100.0

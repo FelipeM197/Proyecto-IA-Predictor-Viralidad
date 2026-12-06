@@ -7,7 +7,9 @@ _EXPORTS_ENTORNO = {
     "NUM_ACCIONES",
     "EntornoViralidadGym",
     "EvaluadorProbabilidadViral",
+    "acciones_bloqueadas_por_modalidades",
     "construir_estado_desde_diccionario",
+    "construir_instruccion_humana",
 }
 
 _EXPORTS_AGENTE = {
@@ -16,6 +18,7 @@ _EXPORTS_AGENTE = {
     "BufferExperiencias",
     "RedDuelingDQN",
     "entrenar_agente_rl",
+    "evaluar_politica_fija",
     "recomendar_plan_rl",
 }
 

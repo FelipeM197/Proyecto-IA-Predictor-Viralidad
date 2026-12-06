@@ -18,7 +18,9 @@ from src.rl.entorno_viralidad_gym import (
     NOMBRES_ESTADO,
     NUM_ACCIONES,
     EntornoViralidadGym,
+    acciones_bloqueadas_por_modalidades,
     construir_estado_desde_diccionario,
+    construir_instruccion_humana,
 )
 
 RUTA_PESOS_DEFECTO = settings.MODELOS_DIR / "rl" / "politica_optimizador_rl.pt"
@@ -151,10 +153,14 @@ class AgenteDuelingDQN:
         estado: np.ndarray,
         explorar: bool = True,
         acciones_bloqueadas: set[int] | None = None,
+        modalidades_activas: set[str] | list[str] | tuple[str, ...] | None = None,
     ) -> int:
+        bloqueo_total = set(acciones_bloqueadas or set())
+        bloqueo_total.update(acciones_bloqueadas_por_modalidades(modalidades_activas))
+
         disponibles = [
             idx for idx in range(self.num_acciones)
-            if not acciones_bloqueadas or idx not in acciones_bloqueadas
+            if idx not in bloqueo_total
         ]
         if not disponibles:
             return 0
@@ -163,9 +169,8 @@ class AgenteDuelingDQN:
             return int(random.choice(disponibles))
 
         valores_q = self.obtener_valores_q(estado)
-        if acciones_bloqueadas:
-            for idx in acciones_bloqueadas:
-                valores_q[idx] = -1e9
+        for idx in bloqueo_total:
+            valores_q[idx] = -1e9
         return int(np.argmax(valores_q))
 
     def actualizar_pesos(self, tamano_lote: int = 64) -> float | None:
@@ -246,6 +251,88 @@ class AgenteDuelingDQN:
         return agente
 
 
+_PERFILES_MODALIDADES_ENTRENAMIENTO = (
+    {"audio", "texto", "imagen"},
+    {"audio", "texto", "imagen"},
+    {"audio", "texto", "imagen"},
+    {"texto", "imagen"},
+    {"texto", "audio"},
+    {"texto"},
+    {"imagen"},
+)
+
+
+def _generar_banco_validacion_fijo(
+    n_estados: int = 50,
+    semilla_val: int = 2026,
+    usar_action_masking: bool = False,
+) -> list[tuple[np.ndarray, set[str] | None]]:
+    """Genera un conjunto fijo de estados para medir convergencia sin ruido estocastico."""
+    entorno_val = EntornoViralidadGym(max_pasos=3, semilla=semilla_val)
+    banco: list[tuple[np.ndarray, set[str] | None]] = []
+    for idx in range(int(n_estados)):
+        mods = None
+        if usar_action_masking:
+            mods = set(_PERFILES_MODALIDADES_ENTRENAMIENTO[idx % len(_PERFILES_MODALIDADES_ENTRENAMIENTO)])
+        estado, _ = entorno_val.reset(options={"modalidades_activas": mods})
+        banco.append((estado.copy(), mods))
+    return banco
+
+
+def evaluar_politica_fija(
+    agente: AgenteDuelingDQN,
+    banco_validacion: list[tuple[np.ndarray, set[str] | None]],
+    max_pasos: int = 3,
+) -> dict[str, float]:
+    """Evalua la politica greedy sin exploracion sobre el banco determinista."""
+    entorno_val = EntornoViralidadGym(max_pasos=max_pasos)
+    recompensas: list[float] = []
+    scores_ini: list[float] = []
+    scores_fin: list[float] = []
+    cruces_alto: list[float] = []
+
+    for estado_ini, mods in banco_validacion:
+        estado, info_ini = entorno_val.reset(
+            options={"estado_inicial": estado_ini, "modalidades_activas": mods}
+        )
+        s_ini = float(info_ini["score_actual"])
+        s_fin = s_ini
+        rec_ep = 0.0
+        usadas: set[int] = set()
+
+        for _ in range(max_pasos):
+            accion = agente.seleccionar_accion(
+                estado,
+                explorar=False,
+                acciones_bloqueadas=usadas,
+                modalidades_activas=mods,
+            )
+            siguiente, recompensa, terminado, truncado, info_paso = entorno_val.step(accion)
+            rec_ep += recompensa
+            s_fin = float(info_paso["score_despues"])
+            if accion == 0 or terminado or truncado:
+                break
+            usadas.add(accion)
+            estado = siguiente
+
+        recompensas.append(rec_ep)
+        scores_ini.append(s_ini)
+        scores_fin.append(s_fin)
+        cruces_alto.append(1.0 if s_fin > 70.0 else 0.0)
+
+    arr_ini = np.asarray(scores_ini, dtype=float)
+    arr_fin = np.asarray(scores_fin, dtype=float)
+    mejoras = arr_fin - arr_ini
+    return {
+        "recompensa_media": float(np.mean(recompensas)),
+        "score_inicial_medio": float(np.mean(arr_ini)),
+        "score_final_medio": float(np.mean(arr_fin)),
+        "delta_score_medio": float(np.mean(mejoras)),
+        "pct_mejorados": float(100.0 * np.mean((mejoras > 0.0) | (arr_fin > 70.0))),
+        "pct_cruces_alto": float(100.0 * np.mean(cruces_alto)),
+    }
+
+
 def entrenar_agente_rl(
     episodios: int = 500,
     semilla: int = 42,
@@ -256,8 +343,12 @@ def entrenar_agente_rl(
     gamma: float = 0.95,
     tau: float = 0.02,
     epsilon_min: float = 0.05,
+    usar_action_masking: bool = False,
+    evaluar_cada: int = 50,
+    n_estados_validacion: int = 50,
+    semilla_validacion: int = 2026,
     silencioso: bool = False,
-) -> tuple[AgenteDuelingDQN, dict[str, list[float]]]:
+) -> tuple[AgenteDuelingDQN, dict[str, object]]:
     """Entrena el agente Dueling Double DQN y exporta el checkpoint .pt."""
     _fijar_semillas(semilla)
     entorno = EntornoViralidadGym(max_pasos=3, semilla=semilla)
@@ -273,7 +364,13 @@ def entrenar_agente_rl(
         dispositivo=dispositivo,
     )
 
-    historial: dict[str, list[float]] = {
+    banco_validacion = _generar_banco_validacion_fijo(
+        n_estados=n_estados_validacion,
+        semilla_val=semilla_validacion,
+        usar_action_masking=usar_action_masking,
+    )
+
+    historial: dict[str, object] = {
         "recompensas": [],
         "perdidas_td": [],
         "score_inicial": [],
@@ -281,10 +378,15 @@ def entrenar_agente_rl(
         "mejora_score": [],
         "epsilons": [],
         "cruces_alto": [],
+        "validacion_fija": [],
     }
 
     for ep in range(1, episodios + 1):
-        estado, info_ini = entorno.reset()
+        mods_ep = None
+        if usar_action_masking:
+            mods_ep = set(_PERFILES_MODALIDADES_ENTRENAMIENTO[(ep - 1) % len(_PERFILES_MODALIDADES_ENTRENAMIENTO)])
+
+        estado, info_ini = entorno.reset(options={"modalidades_activas": mods_ep})
         score_ini = float(info_ini["score_actual"])
         score_fin = score_ini
         recompensa_ep = 0.0
@@ -293,7 +395,7 @@ def entrenar_agente_rl(
         terminado = False
         truncado = False
         while not (terminado or truncado):
-            accion = agente.seleccionar_accion(estado, explorar=True)
+            accion = agente.seleccionar_accion(estado, explorar=True, modalidades_activas=mods_ep)
             siguiente, recompensa, terminado, truncado, info_paso = entorno.step(accion)
             agente.buffer.agregar(estado, accion, recompensa, siguiente, terminado)
             perdida = agente.actualizar_pesos(tamano_lote=tamano_lote)
@@ -314,20 +416,30 @@ def entrenar_agente_rl(
         historial["epsilons"].append(agente.epsilon)
         historial["cruces_alto"].append(1.0 if (score_ini <= 70.0 < score_fin) else 0.0)
 
+        if evaluar_cada > 0 and (ep % evaluar_cada == 0 or ep == episodios):
+            metricas_val = evaluar_politica_fija(agente, banco_validacion)
+            metricas_val["episodio"] = ep
+            historial["validacion_fija"].append(metricas_val)
+
         if not silencioso and (ep % max(episodios // 5, 1) == 0 or ep == episodios):
             ventana = min(50, len(historial["recompensas"]))
             r_med = float(np.mean(historial["recompensas"][-ventana:]))
             m_med = float(np.mean(historial["mejora_score"][-ventana:]))
+            ultimo_val = historial["validacion_fija"][-1] if historial["validacion_fija"] else {}
+            cruces_val = ultimo_val.get("pct_cruces_alto", 0.0)
             print(
                 f"Episodio {ep}/{episodios} | Recompensa media: {r_med:.3f} | "
-                f"Mejora score: {m_med:+.2f} pts | Epsilon: {agente.epsilon:.3f}"
+                f"Mejora score: {m_med:+.2f} pts | Val Alto (>70): {cruces_val:.1f}% | "
+                f"Epsilon: {agente.epsilon:.3f}"
             )
 
     if ruta_guardado is not None:
         resumen = {
             "episodios": episodios,
+            "usar_action_masking": usar_action_masking,
             "recompensa_media_final": float(np.mean(historial["recompensas"][-min(50, episodios):])),
             "mejora_score_media_final": float(np.mean(historial["mejora_score"][-min(50, episodios):])),
+            "validacion_fija_final": historial["validacion_fija"][-1] if historial["validacion_fija"] else {},
         }
         agente.guardar(ruta_guardado, metricas=resumen)
 
@@ -349,6 +461,7 @@ def recomendar_plan_rl(
     ruta_pesos: str | Path = RUTA_PESOS_DEFECTO,
     plataforma: str = "tiktok",
     max_acciones: int = 3,
+    modalidades_activas: set[str] | list[str] | tuple[str, ...] | None = None,
 ) -> dict[str, object]:
     """Devuelve en CPU la secuencia optima de hasta 3 intervenciones y su recompensa esperada."""
     inicio_ns = time.perf_counter_ns()
@@ -359,8 +472,15 @@ def recomendar_plan_rl(
     else:
         vector_inicial = np.clip(np.asarray(estado_inicial, dtype=np.float32).reshape(DIM_ESTADO), 0.0, 1.0)
 
-    entorno = EntornoViralidadGym(max_pasos=max_acciones)
-    estado, info_ini = entorno.reset(options={"estado_inicial": vector_inicial, "plataforma": plataforma})
+    entorno = EntornoViralidadGym(max_pasos=max_acciones, modalidades_activas=modalidades_activas)
+    estado, info_ini = entorno.reset(
+        options={
+            "estado_inicial": vector_inicial,
+            "plataforma": plataforma,
+            "modalidades_activas": modalidades_activas,
+        }
+    )
+    plat_detectada = str(info_ini["plataforma"])
 
     acciones_plan: list[dict[str, object]] = []
     acciones_usadas: set[int] = set()
@@ -370,7 +490,12 @@ def recomendar_plan_rl(
 
     for paso in range(1, max_acciones + 1):
         valores_q = agente.obtener_valores_q(estado)
-        id_accion = agente.seleccionar_accion(estado, explorar=False, acciones_bloqueadas=acciones_usadas)
+        id_accion = agente.seleccionar_accion(
+            estado,
+            explorar=False,
+            acciones_bloqueadas=acciones_usadas,
+            modalidades_activas=modalidades_activas,
+        )
         valor_q = float(valores_q[id_accion])
 
         siguiente, recompensa, terminado, truncado, info_paso = entorno.step(id_accion)
@@ -382,6 +507,7 @@ def recomendar_plan_rl(
                 "paso": paso,
                 "id_accion": id_accion,
                 "accion": ACCIONES_EDITOR[id_accion],
+                "instruccion_humana": construir_instruccion_humana(id_accion, plat_detectada),
                 "valor_q": round(valor_q, 4),
                 "delta_score": round(float(info_paso["delta_score"]), 2),
                 "recompensa_paso": round(float(recompensa), 4),
@@ -395,9 +521,14 @@ def recomendar_plan_rl(
         estado = siguiente
 
     tiempo_ms = (time.perf_counter_ns() - inicio_ns) / 1e6
+    resumen_instrucciones = [
+        f"{item['paso']}. {item['instruccion_humana']} ({item['delta_score']:+.2f} pts)"
+        for item in acciones_plan
+    ]
 
     return {
-        "plataforma": str(info_ini["plataforma"]),
+        "plataforma": plat_detectada,
+        "modalidades_activas": sorted(modalidades_activas) if modalidades_activas is not None else None,
         "score_inicial": round(score_inicial, 2),
         "score_esperado": round(score_actual, 2),
         "mejora_esperada": round(score_actual - score_inicial, 2),
@@ -405,6 +536,7 @@ def recomendar_plan_rl(
         "nivel_inicial": _clasificar_nivel(score_inicial),
         "nivel_esperado": _clasificar_nivel(score_actual),
         "acciones": acciones_plan,
+        "resumen_instrucciones": resumen_instrucciones,
         "tiempo_inferencia_ms": round(tiempo_ms, 3),
     }
 

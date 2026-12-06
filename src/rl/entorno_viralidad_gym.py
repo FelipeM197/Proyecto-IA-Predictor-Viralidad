@@ -92,6 +92,64 @@ NUM_ACCIONES = len(ACCIONES_EDITOR)
 INDICES_ESTADO = {nombre: idx for idx, nombre in enumerate(NOMBRES_ESTADO)}
 PLATAFORMAS_VALIDAS = ("youtube", "tiktok", "instagram")
 
+_HORAS_OPTIMAS = {
+    "youtube": "17:00",
+    "tiktok": "18:00",
+    "instagram": "19:00",
+}
+
+_HASHTAGS_OPTIMOS = {
+    "youtube": "0 a 2 hashtags especificos",
+    "tiktok": "3 a 6 hashtags de nicho",
+    "instagram": "1 a 3 hashtags especificos",
+}
+
+_TEXTO_OPTIMO = {
+    "youtube": "gancho fuerte en los primeros 50 caracteres, cuerpo de 80 a 140 palabras y llamado a comentar",
+    "tiktok": "gancho directo en los primeros 50 caracteres y descripcion breve de 10 a 22 palabras con CTA",
+    "instagram": "primera linea llamativa y pie de 10 a 20 palabras limpio con llamado a guardar o comentar",
+}
+
+
+def acciones_bloqueadas_por_modalidades(
+    modalidades_activas: set[str] | list[str] | tuple[str, ...] | None,
+) -> set[int]:
+    """Devuelve acciones invalidas segun las modalidades disponibles en la publicacion."""
+    if modalidades_activas is None:
+        return set()
+
+    activas = {str(m).strip().lower() for m in modalidades_activas if str(m).strip()}
+    if "video" in activas:
+        activas.update({"audio", "imagen"})
+
+    bloqueadas: set[int] = set()
+    if "audio" not in activas:
+        bloqueadas.update({2, 3})
+    if "texto" not in activas:
+        bloqueadas.update({4, 5})
+    if "imagen" not in activas:
+        bloqueadas.update({6, 7})
+    return bloqueadas
+
+
+def construir_instruccion_humana(id_accion: int, plataforma: str = "tiktok") -> str:
+    """Traduce el id de accion discreta a una instruccion concreta en espanol."""
+    plat = plataforma.strip().lower() if isinstance(plataforma, str) else "tiktok"
+    if plat not in PLATAFORMAS_VALIDAS:
+        plat = "tiktok"
+
+    instrucciones = {
+        0: "Mantener la configuracion actual sin editar: la publicacion ya esta dentro del rango optimo.",
+        1: f"Programar la publicacion cerca de las {_HORAS_OPTIMAS[plat]} para aprovechar el pico de actividad en {plat}.",
+        2: "Recortar el silencio inicial por debajo de 0.15 s y arrancar con ritmo desde el primer segundo.",
+        3: "Normalizar el volumen integrado del audio alrededor de -6 dB y equilibrar la energia dinamica.",
+        4: f"Reescribir el copy con {_TEXTO_OPTIMO[plat]}.",
+        5: f"Ajustar los hashtags a la banda de {plat}: usar {_HASHTAGS_OPTIMOS[plat]}.",
+        6: "Corregir exposicion, saturacion y contraste centro-borde de la portada para destacar en miniatura.",
+        7: "Alinear la estetica y tono visual de la portada con el mensaje del titulo y el audio.",
+    }
+    return instrucciones.get(int(id_accion), instrucciones[0])
+
 AUC_POR_PLATAFORMA = {
     "youtube": {"audio": 0.8011, "texto": 0.9757, "imagen": 0.8486, "contexto": 0.78},
     "tiktok": {"audio": 0.8011, "texto": 0.7407, "imagen": 0.7399, "contexto": 0.76},
@@ -417,6 +475,7 @@ class EntornoViralidadGym(gym.Env):
         max_pasos: int = 3,
         evaluador: EvaluadorProbabilidadViral | None = None,
         semilla: int | None = None,
+        modalidades_activas: set[str] | list[str] | tuple[str, ...] | None = None,
     ):
         super().__init__()
         self.max_pasos = int(max_pasos)
@@ -429,6 +488,9 @@ class EntornoViralidadGym(gym.Env):
         )
         self.action_space = spaces.Discrete(NUM_ACCIONES)
         self._generador = np.random.default_rng(semilla)
+        self.modalidades_base = modalidades_activas
+        self.modalidades_activas = modalidades_activas
+        self.acciones_bloqueadas_modalidad = acciones_bloqueadas_por_modalidades(modalidades_activas)
         self.estado = np.zeros(DIM_ESTADO, dtype=np.float32)
         self.paso_actual = 0
         self.acciones_aplicadas: set[int] = set()
@@ -441,57 +503,70 @@ class EntornoViralidadGym(gym.Env):
         obj = OBJETIVOS_PLATAFORMA[plat]
         ya_viral = float(self._generador.random()) < 0.14
 
-        if ya_viral:
-            ruido = lambda s: float(self._generador.normal(0.0, s))
-            estado = np.array(
-                [
-                    obj["loudness_norm"] + ruido(0.04),
-                    obj["energy"] + ruido(0.06),
-                    obj["danceability"] + ruido(0.06),
-                    self._generador.uniform(0.01, 0.07),
-                    obj["num_palabras_norm"] + ruido(0.05),
-                    self._generador.uniform(0.88, 1.0),
-                    obj["densidad_lexica"] + ruido(0.04),
-                    obj["num_hashtags_norm"] + ruido(0.04),
-                    1.0,
-                    obj["brillo_medio"] + ruido(0.04),
-                    obj["brillo_std"] + ruido(0.03),
-                    obj["saturacion_media"] + ruido(0.04),
-                    obj["contraste_centro_borde"] + ruido(0.04),
-                    self._generador.uniform(0.78, 0.96),
-                    obj["hora_publicacion_norm"] + ruido(0.04),
-                    1.0 if plat == "youtube" else 0.0,
-                    1.0 if plat == "tiktok" else 0.0,
-                    1.0 if plat == "instagram" else 0.0,
-                ],
-                dtype=np.float32,
-            )
-            return np.clip(estado, 0.0, 1.0)
-
-        # Genera publicaciones con 2 a 4 debilidades claras para entrenar seleccion priorizada
+        ruido = lambda s: float(self._generador.normal(0.0, s))
         estado = np.array(
             [
-                self._generador.uniform(0.28, 0.85),
-                self._generador.uniform(0.25, 0.82),
-                self._generador.uniform(0.30, 0.85),
-                self._generador.uniform(0.05, 0.85),
-                self._generador.uniform(0.03, 0.90),
-                self._generador.uniform(0.15, 0.95),
-                self._generador.uniform(0.38, 0.95),
-                self._generador.uniform(0.0, 0.95),
-                float(self._generador.random() < 0.35),
-                self._generador.uniform(0.15, 0.88),
-                self._generador.uniform(0.08, 0.48),
-                self._generador.uniform(0.10, 0.72),
-                self._generador.uniform(0.18, 0.80),
-                self._generador.uniform(0.20, 0.82),
-                self._generador.uniform(0.0, 1.0),
+                obj["loudness_norm"] + ruido(0.05),
+                obj["energy"] + ruido(0.07),
+                obj["danceability"] + ruido(0.07),
+                self._generador.uniform(0.01, 0.08),
+                obj["num_palabras_norm"] + ruido(0.06),
+                self._generador.uniform(0.84, 1.0),
+                obj["densidad_lexica"] + ruido(0.05),
+                obj["num_hashtags_norm"] + ruido(0.05),
+                1.0,
+                obj["brillo_medio"] + ruido(0.05),
+                obj["brillo_std"] + ruido(0.04),
+                obj["saturacion_media"] + ruido(0.05),
+                obj["contraste_centro_borde"] + ruido(0.05),
+                self._generador.uniform(0.76, 0.94),
+                obj["hora_publicacion_norm"] + ruido(0.05),
                 1.0 if plat == "youtube" else 0.0,
                 1.0 if plat == "tiktok" else 0.0,
                 1.0 if plat == "instagram" else 0.0,
             ],
             dtype=np.float32,
         )
+        if ya_viral:
+            return np.clip(estado, 0.0, 1.0)
+
+        # Degrada entre 2 y 4 frentes concretos para que las 3 intervenciones puedan llevarlo sobre 70
+        idx = INDICES_ESTADO
+        candidatos = [1, 2, 3, 4, 5, 6, 7]
+        bloqueadas = self.acciones_bloqueadas_modalidad
+        disponibles = [a for a in candidatos if a not in bloqueadas]
+        if len(disponibles) < 2:
+            disponibles = candidatos
+
+        n_debilidades = int(self._generador.integers(2, min(4, len(disponibles)) + 1))
+        elegidas = self._generador.choice(disponibles, size=n_debilidades, replace=False)
+
+        for grupo in elegidas:
+            if grupo == 1:
+                desfase = float(self._generador.choice([-0.42, 0.38]))
+                estado[idx["hora_publicacion_norm"]] = (obj["hora_publicacion_norm"] + desfase) % 1.0
+            elif grupo == 2:
+                estado[idx["silencio_inicial_norm"]] = float(self._generador.uniform(0.42, 0.88))
+                estado[idx["energy"]] = max(0.18, float(estado[idx["energy"]]) - 0.18)
+            elif grupo == 3:
+                estado[idx["loudness_norm"]] = float(self._generador.uniform(0.24, 0.45))
+                estado[idx["energy"]] = max(0.20, float(estado[idx["energy"]]) - 0.16)
+            elif grupo == 4:
+                estado[idx["longitud_gancho_norm"]] = float(self._generador.uniform(0.18, 0.48))
+                estado[idx["num_palabras_norm"]] = float(self._generador.uniform(0.03, 0.12)) if plat == "youtube" else float(self._generador.uniform(0.45, 0.85))
+                estado[idx["densidad_lexica"]] = float(self._generador.uniform(0.40, 0.62))
+                estado[idx["tiene_cta_texto"]] = 0.0
+            elif grupo == 5:
+                estado[idx["num_hashtags_norm"]] = 0.0 if plat == "tiktok" else float(self._generador.uniform(0.65, 0.95))
+            elif grupo == 6:
+                estado[idx["brillo_medio"]] = float(self._generador.uniform(0.14, 0.28))
+                estado[idx["brillo_std"]] = float(self._generador.uniform(0.08, 0.16))
+                estado[idx["saturacion_media"]] = float(self._generador.uniform(0.10, 0.20))
+                estado[idx["contraste_centro_borde"]] = float(self._generador.uniform(0.20, 0.36))
+            elif grupo == 7:
+                estado[idx["coherencia_multimodal"]] = float(self._generador.uniform(0.18, 0.45))
+                estado[idx["contraste_centro_borde"]] = min(float(estado[idx["contraste_centro_borde"]]), 0.38)
+
         return np.clip(estado, 0.0, 1.0)
 
     def reset(self, *, seed: int | None = None, options: dict | None = None) -> tuple[np.ndarray, dict]:
@@ -500,6 +575,12 @@ class EntornoViralidadGym(gym.Env):
 
         plataforma_opt = options.get("plataforma") if isinstance(options, dict) else None
         estado_opt = options.get("estado_inicial") if isinstance(options, dict) else None
+
+        if isinstance(options, dict) and "modalidades_activas" in options:
+            self.modalidades_activas = options["modalidades_activas"]
+        else:
+            self.modalidades_activas = self.modalidades_base
+        self.acciones_bloqueadas_modalidad = acciones_bloqueadas_por_modalidades(self.modalidades_activas)
 
         if estado_opt is not None:
             if isinstance(estado_opt, dict):
@@ -519,6 +600,8 @@ class EntornoViralidadGym(gym.Env):
             "plataforma": _detectar_plataforma(self.estado),
             "probabilidad_actual": eval_inicial["probabilidad"],
             "score_actual": eval_inicial["score"],
+            "modalidades_activas": sorted(self.modalidades_activas) if self.modalidades_activas is not None else None,
+            "acciones_bloqueadas": sorted(self.acciones_bloqueadas_modalidad),
             "paso": 0,
         }
         return self.estado.copy(), info
@@ -566,9 +649,17 @@ class EntornoViralidadGym(gym.Env):
 
         terminado = False
         es_redundante = False
+        es_bloqueada = False
         bono_alto = 0.0
 
-        if id_accion == 0:
+        if id_accion in self.acciones_bloqueadas_modalidad:
+            prob_despues = prob_antes
+            score_despues = score_antes
+            delta_p = 0.0
+            es_redundante = True
+            es_bloqueada = True
+            recompensa = -0.10
+        elif id_accion == 0:
             terminado = True
             prob_despues = prob_antes
             score_despues = score_antes
@@ -605,6 +696,7 @@ class EntornoViralidadGym(gym.Env):
             "delta_score": score_despues - score_antes,
             "bono_alto": bono_alto,
             "es_redundante": es_redundante,
+            "es_bloqueada": es_bloqueada,
             "paso": self.paso_actual,
         }
         return self.estado.copy(), float(recompensa), terminado, truncado, info
