@@ -803,6 +803,7 @@ class MotorInferenciaMultimodal:
         auc_imagen: float = 0.75,
         imagen: str | Path | bytes | None = None,
         modelo_ollama: str | None = None,
+        host_ollama: str | None = None,
     ) -> dict[str, object]:
         """Ejecuta inferencia multimodal en Fusion Tardia y devuelve explicabilidad accionable."""
         plat = str(plataforma).strip().lower()
@@ -895,6 +896,7 @@ class MotorInferenciaMultimodal:
                     descripcion_imagen = describir_imagen_ollama(
                         bytes_img,
                         modelo_principal=modelo_ollama,
+                        host=host_ollama,
                     )
 
             coherencia_multimodal = obtener_evaluador_coherencia().evaluar_coherencia(

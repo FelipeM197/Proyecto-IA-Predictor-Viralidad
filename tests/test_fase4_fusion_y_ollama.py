@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 from pathlib import Path
+import re
 import urllib.error
 import urllib.request
 import wave
@@ -24,6 +25,7 @@ from src.inferencia.asesor_ollama import (
     generar_ejemplo_descripcion,
     generar_prompt_imagen,
     generar_recomendaciones_asesor,
+    normalizar_host_ollama,
     verificar_estado_ollama,
 )
 from src.inferencia.coherencia_multimodal import EvaluadorCoherenciaMultimodal
@@ -1286,6 +1288,97 @@ def test_extraer_caracteristicas_audio_modo_auto(tmp_path: Path) -> None:
 
     ext = extraer_caracteristicas_audio(ruta_wav, genero_musical="auto")
     assert ext["genero_normalizado"] in GENEROS_CONTRATO
+
+
+def test_normalizar_host_ollama_casos() -> None:
+    from config import settings
+
+    esperado_local = settings.OLLAMA_HOST.strip().rstrip("/")
+    assert normalizar_host_ollama(None) == esperado_local
+    assert normalizar_host_ollama("   ") == esperado_local
+    assert normalizar_host_ollama("https://demo.trycloudflare.com/") == "https://demo.trycloudflare.com"
+    assert normalizar_host_ollama("  demo.trycloudflare.com/  ") == "https://demo.trycloudflare.com"
+    assert normalizar_host_ollama("127.0.0.1:11434/") == "http://127.0.0.1:11434"
+
+
+def test_ollama_host_remoto_url_y_cabeceras(monkeypatch: pytest.MonkeyPatch) -> None:
+    urls_llamadas: list[str] = []
+    cabeceras_llamadas: list[dict[str, str]] = []
+
+    class RespuestaSimulada:
+        def __init__(self, carga: dict) -> None:
+            self._datos = json.dumps(carga).encode("utf-8")
+
+        def read(self) -> bytes:
+            return self._datos
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args) -> None:
+            return None
+
+    def urlopen_remoto(req, timeout=10):
+        urls_llamadas.append(req.full_url)
+        cabeceras_llamadas.append({k.lower(): v for k, v in req.header_items()})
+        if req.full_url.endswith("/api/tags"):
+            return RespuestaSimulada({"models": [{"name": "qwen3.5:4b"}]})
+        return RespuestaSimulada(
+            {
+                "message": {
+                    "content": json.dumps(
+                        {
+                            "recomendaciones": [
+                                "Recorta el silencio inicial para arrancar con ritmo.",
+                                "Sube ligeramente el volumen general de la pista.",
+                                "Abre con una primera linea directa en la descripcion.",
+                                "Agrega tres hashtags especificos del genero musical.",
+                                "Incluye un llamado claro a comentar en la publicacion.",
+                                "Alinea la portada con el tono principal del video.",
+                            ]
+                        },
+                        ensure_ascii=False,
+                    )
+                }
+            }
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen_remoto)
+    host_remoto = "https://demo.trycloudflare.com/"
+    estado = verificar_estado_ollama(host=host_remoto, modelo="qwen3.5:4b")
+    assert estado["disponible"] is True
+    assert estado["modelo_instalado"] is True
+    assert estado["host"] == "https://demo.trycloudflare.com"
+    assert isinstance(estado["latencia_ms"], float)
+    assert urls_llamadas[-1] == "https://demo.trycloudflare.com/api/tags"
+    assert cabeceras_llamadas[-1].get("user-agent") == "PredictorViralidad/1.0"
+
+    reporte_minimo = {
+        "plataforma": "tiktok",
+        "top_mejorar": [{"variable": "num_hashtags", "estado": "por_debajo"}],
+    }
+    res = generar_recomendaciones_asesor(
+        reporte_minimo,
+        host="https://demo.trycloudflare.com",
+        modelo="qwen3.5:4b",
+    )
+    assert res["origen"] == "ollama"
+    assert urls_llamadas[-1] == "https://demo.trycloudflare.com/api/chat"
+
+
+def test_notebook_colab_servidor_ollama_gpu_valido() -> None:
+    ruta_nb = Path("notebooks/colab_servidor_ollama_gpu.ipynb")
+    assert ruta_nb.is_file()
+    cuaderno = json.loads(ruta_nb.read_text(encoding="utf-8"))
+    assert cuaderno["nbformat"] == 4
+    celdas_codigo = [c for c in cuaderno["cells"] if c.get("cell_type") == "code"]
+    assert len(celdas_codigo) >= 5
+
+    texto_completo = "\n".join(
+        "".join(c.get("source", [])) for c in cuaderno["cells"]
+    )
+    assert "--http-host-header=localhost:11434" in texto_completo
+    assert not re.search(r"[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0001F1E6-\U0001F1FF]", texto_completo)
 
 
 

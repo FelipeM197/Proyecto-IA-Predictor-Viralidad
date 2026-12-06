@@ -17,6 +17,7 @@ from src.inferencia.asesor_ollama import (
     generar_ejemplo_descripcion,
     generar_prompt_imagen,
     generar_recomendaciones_asesor,
+    normalizar_host_ollama,
     verificar_estado_ollama,
 )
 from src.inferencia.predictor_multimodal import obtener_motor
@@ -56,10 +57,11 @@ def _cargar_motor_cacheado():
 
 
 @st.cache_data(ttl=15, show_spinner=False)
-def _verificar_estado_ollama_cacheado(modelo: str | None = None) -> dict[str, object]:
-    if modelo:
-        return verificar_estado_ollama(modelo=modelo)
-    return verificar_estado_ollama()
+def _verificar_estado_ollama_cacheado(
+    modelo: str | None = None,
+    host: str | None = None,
+) -> dict[str, object]:
+    return verificar_estado_ollama(host=host, modelo=modelo)
 
 
 def _limpiar_pista_descargada() -> None:
@@ -134,6 +136,25 @@ def main() -> None:
         )
         modelo_seleccionado = OPCIONES_MODELOS_OLLAMA[etiqueta_modelo]
 
+        servidor_ia = st.radio(
+            "Servidor de modelos IA",
+            options=["Local (esta PC)", "Remoto (Google Colab GPU)"],
+            index=0,
+        )
+        if servidor_ia == "Remoto (Google Colab GPU)":
+            url_colab = st.text_input(
+                "URL del tunel de Colab",
+                placeholder="https://xxxx.trycloudflare.com",
+                key="url_ollama_colab",
+            )
+            if st.button("Probar conexion", use_container_width=True):
+                _verificar_estado_ollama_cacheado.clear()
+            host_activo = normalizar_host_ollama(url_colab) if url_colab.strip() else ""
+            etiqueta_servidor = "Colab Remoto"
+        else:
+            host_activo = normalizar_host_ollama(settings.OLLAMA_HOST)
+            etiqueta_servidor = "Local"
+
         with st.expander("Ajuste manual de genero (opcional)", expanded=False):
             opciones_genero = ["auto", *GENEROS_CONTRATO]
             genero_elegido = st.selectbox(
@@ -149,35 +170,48 @@ def main() -> None:
 
         st.divider()
         st.subheader("Estado del Asesor IA")
-        estado_ollama = _verificar_estado_ollama_cacheado(modelo_seleccionado)
-        if estado_ollama["disponible"] and estado_ollama["modelo_instalado"]:
-            st.success(f"Ollama en linea ({estado_ollama['modelo']})")
-        elif estado_ollama["disponible"]:
-            st.warning(
-                f"Ollama activo, pero falta descargar {estado_ollama['modelo']}. "
-                "Se usara respaldo determinista."
-            )
+        if not host_activo:
+            st.info("Pega la URL publica de Cloudflare generada en Colab para conectar.")
         else:
-            st.info(
-                f"Ollama fuera de linea ({estado_ollama['modelo']}). "
-                "Se activara el respaldo determinista automatico."
+            estado_ollama = _verificar_estado_ollama_cacheado(
+                modelo=modelo_seleccionado,
+                host=host_activo,
             )
-
-        if modelo_seleccionado == "qwen3.5:4b":
+            latencia = estado_ollama.get("latencia_ms")
+            sufijo_latencia = f" | {int(round(float(latencia)))} ms" if latencia is not None else ""
             if estado_ollama["disponible"] and estado_ollama["modelo_instalado"]:
-                st.success("Vision nativa en linea (qwen3.5:4b)")
+                st.success(
+                    f"Ollama en linea - {etiqueta_servidor} ({estado_ollama['modelo']}){sufijo_latencia}"
+                )
             elif estado_ollama["disponible"]:
-                st.caption("Vision offline: falta instalar qwen3.5:4b.")
+                st.warning(
+                    f"Ollama activo en {etiqueta_servidor}, pero falta descargar "
+                    f"{estado_ollama['modelo']}. Se usara respaldo determinista."
+                )
             else:
-                st.caption("Vision offline (qwen3.5:4b): solo CLIP activo.")
-        else:
-            estado_vision = _verificar_estado_ollama_cacheado(modelo="moondream")
-            if estado_vision["disponible"] and estado_vision["modelo_instalado"]:
-                st.success("Vision en linea (moondream)")
-            elif estado_vision["disponible"]:
-                st.caption("Vision offline: falta instalar moondream.")
+                st.info(
+                    f"Ollama fuera de linea en {etiqueta_servidor} ({estado_ollama['modelo']}). "
+                    "Se activara el respaldo determinista automatico."
+                )
+
+            if modelo_seleccionado == "qwen3.5:4b":
+                if estado_ollama["disponible"] and estado_ollama["modelo_instalado"]:
+                    st.success(f"Vision nativa en linea - {etiqueta_servidor} (qwen3.5:4b)")
+                elif estado_ollama["disponible"]:
+                    st.caption("Vision offline: falta instalar qwen3.5:4b.")
+                else:
+                    st.caption("Vision offline (qwen3.5:4b): solo CLIP activo.")
             else:
-                st.caption("Vision offline (moondream): solo CLIP activo.")
+                estado_vision = _verificar_estado_ollama_cacheado(
+                    modelo="moondream",
+                    host=host_activo,
+                )
+                if estado_vision["disponible"] and estado_vision["modelo_instalado"]:
+                    st.success(f"Vision en linea - {etiqueta_servidor} (moondream)")
+                elif estado_vision["disponible"]:
+                    st.caption("Vision offline: falta instalar moondream.")
+                else:
+                    st.caption("Vision offline (moondream): solo CLIP activo.")
 
     st.session_state.setdefault("texto_publicacion_input", "")
 
@@ -316,6 +350,7 @@ def main() -> None:
     with st.spinner("Ejecutando extraccion de caracteristicas e inferencia calibrada..."):
         motor = _cargar_motor_cacheado()
         bytes_imagen = archivo_imagen.getvalue() if archivo_imagen is not None else None
+        host_inferencia = host_activo or None
         reporte = motor.predecir(
             plataforma=plataforma,
             texto=texto_limpio or None,
@@ -325,19 +360,26 @@ def main() -> None:
             nombre_archivo_audio=nombre_audio,
             imagen=bytes_imagen,
             modelo_ollama=modelo_seleccionado,
+            host_ollama=host_inferencia,
         )
         if origen_audio == "Descargar desde enlace (yt-dlp)" and st.session_state.get("audio_url_titulo"):
             reporte["titulo_pista"] = str(st.session_state["audio_url_titulo"]).strip()
-        asesoria = generar_recomendaciones_asesor(reporte, modelo=modelo_seleccionado)
+        asesoria = generar_recomendaciones_asesor(
+            reporte,
+            host=host_inferencia,
+            modelo=modelo_seleccionado,
+        )
         recomendaciones_lista = list(asesoria.get("recomendaciones", []))  # type: ignore[arg-type]
         ejemplo_copy = generar_ejemplo_descripcion(
             reporte,
             recomendaciones_lista,
+            host=host_inferencia,
             modelo=modelo_seleccionado,
         )
         prompt_portada = generar_prompt_imagen(
             reporte,
             recomendaciones_lista,
+            host=host_inferencia,
             modelo=modelo_seleccionado,
         )
 

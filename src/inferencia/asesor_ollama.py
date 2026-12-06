@@ -7,6 +7,7 @@ import io
 import json
 import re
 import socket
+import time
 import urllib.error
 import urllib.request
 
@@ -298,12 +299,28 @@ def obtener_acciones_editor(reporte: dict[str, object]) -> list[str]:
 
     return acciones[:8]
 
+def normalizar_host_ollama(host: str | None) -> str:
+    """Normaliza la URL base de Ollama agregando protocolo cuando falta."""
+    valor = (host or "").strip().rstrip("/")
+    if not valor:
+        return settings.OLLAMA_HOST.strip().rstrip("/")
+    if valor.startswith(("http://", "https://")):
+        return valor
+    if ".trycloudflare.com" in valor or "ngrok" in valor:
+        return f"https://{valor}"
+    return f"http://{valor}"
+
+
 def _peticion_json(url: str, cuerpo: dict | None, timeout: float) -> dict:
     datos = json.dumps(cuerpo).encode("utf-8") if cuerpo is not None else None
     solicitud = urllib.request.Request(
         url=url,
         data=datos,
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            # Cloudflare WAF bloquea el User-Agent generico de Python urllib
+            "User-Agent": "PredictorViralidad/1.0",
+        },
         method="POST" if datos is not None else "GET",
     )
     with urllib.request.urlopen(solicitud, timeout=timeout) as respuesta:
@@ -342,7 +359,7 @@ def _preparar_cuerpo_chat(
 def describir_imagen_ollama(
     imagen_bytes: bytes,
     modelo_vision: str = "moondream",
-    host: str = settings.OLLAMA_HOST,
+    host: str | None = None,
     modelo_principal: str | None = None,
 ) -> str:
     """Describe brevemente el objeto o escena real de la imagen usando Ollama Vision."""
@@ -361,7 +378,7 @@ def describir_imagen_ollama(
         bytes_envio = imagen_bytes
 
     img_b64 = base64.b64encode(bytes_envio).decode("ascii")
-    base = host.rstrip("/")
+    base = normalizar_host_ollama(host)
     usa_qwen_vision = bool(
         modelo_principal and str(modelo_principal).strip().lower().startswith("qwen3.5")
     )
@@ -410,28 +427,33 @@ def describir_imagen_ollama(
 
 
 def verificar_estado_ollama(
-    host: str = settings.OLLAMA_HOST,
-    modelo: str = settings.OLLAMA_MODEL,
+    host: str | None = None,
+    modelo: str | None = None,
 ) -> dict[str, object]:
-    """Comprueba disponibilidad de Ollama y presencia del modelo configurado."""
-    base = host.rstrip("/")
+    """Comprueba disponibilidad de Ollama, latencia de red y presencia del modelo configurado."""
+    base = normalizar_host_ollama(host)
+    modelo_uso = modelo or settings.OLLAMA_MODEL
+    inicio = time.perf_counter()
     try:
         datos = _peticion_json(f"{base}/api/tags", None, settings.OLLAMA_TIMEOUT_PING_SEC)
     except (OSError, ValueError):
         return {
             "disponible": False,
             "modelo_instalado": False,
-            "modelo": modelo,
+            "modelo": modelo_uso,
             "host": base,
+            "latencia_ms": None,
         }
 
+    latencia_ms = round((time.perf_counter() - inicio) * 1000.0, 1)
     nombres = {str(m.get("name", "")) for m in datos.get("models", [])}
-    modelo_instalado = modelo in nombres or any(n.startswith(f"{modelo}:") for n in nombres)
+    modelo_instalado = modelo_uso in nombres or any(n.startswith(f"{modelo_uso}:") for n in nombres)
     return {
         "disponible": True,
         "modelo_instalado": modelo_instalado,
-        "modelo": modelo,
+        "modelo": modelo_uso,
         "host": base,
+        "latencia_ms": latencia_ms,
     }
 
 
@@ -617,7 +639,7 @@ def _respaldo_determinista(reporte: dict[str, object]) -> list[str]:
 
 def generar_recomendaciones_asesor(
     reporte: dict[str, object],
-    host: str = settings.OLLAMA_HOST,
+    host: str | None = None,
     modelo: str | None = None,
     timeout_sec: float = settings.OLLAMA_TIMEOUT_SEC,
 ) -> dict[str, object]:
@@ -628,7 +650,7 @@ def generar_recomendaciones_asesor(
     nota_horario = str(diag_horario.get("mensaje_corto", ""))
     horario_optimo = bool(diag_horario.get("es_optima", True))
 
-    base = host.rstrip("/")
+    base = normalizar_host_ollama(host)
     prompt_sistema, prompt_usuario = construir_prompt_asesor(reporte)
     cuerpo = _preparar_cuerpo_chat(
         modelo=modelo_uso,
@@ -815,7 +837,7 @@ def _extraer_directivas_editoriales(recomendaciones: list[str], plataforma: str)
 def generar_ejemplo_descripcion(
     reporte: dict[str, object],
     recomendaciones: list[str],
-    host: str = settings.OLLAMA_HOST,
+    host: str | None = None,
     modelo: str | None = None,
     timeout_sec: float = settings.OLLAMA_TIMEOUT_SEC,
 ) -> dict[str, object]:
@@ -872,7 +894,7 @@ def generar_ejemplo_descripcion(
         "Salida: {\"titulo_o_gancho\": \"Guitarra electrica disponible por $200, lista para sonar hoy mismo\", \"descripcion_optimizada\": \"Si buscas una guitarra electrica a un precio accesible para empezar a tocar o sumar a tu equipo, esta opcion esta disponible por $200.\\n\\nEscribeme por mensaje directo o comenta abajo si quieres conocer mas detalles o coordinar para verla.\\n\\n#GuitarraElectrica #InstrumentosMusicales #MusicaRock #Guitarristas #RockEnEspanol\"}"
     )
 
-    base = host.rstrip("/")
+    base = normalizar_host_ollama(host)
     cuerpo = _preparar_cuerpo_chat(
         modelo=modelo_uso,
         esquema=ESQUEMA_COPYWRITING_OLLAMA,
@@ -993,7 +1015,7 @@ def _respaldo_prompt_imagen(
 def generar_prompt_imagen(
     reporte: dict[str, object],
     recomendaciones: list[str],
-    host: str = settings.OLLAMA_HOST,
+    host: str | None = None,
     modelo: str | None = None,
     timeout_sec: float = settings.OLLAMA_TIMEOUT_SEC,
 ) -> dict[str, object]:
@@ -1075,7 +1097,7 @@ def generar_prompt_imagen(
         "Salida: {\"instruccion_edicion_es\": \"Deja la guitarra electrica roja como elemento central y limpia o desenfoca los muebles del fondo para que nada distraiga. Aplica luz lateral marcada para resaltar el acabado brillante del cuerpo.\", \"prompt_imagen_en\": \"Commercial product photography of a glossy red electric guitar standing upright as the central focal point, dramatic warm side lighting highlighting the polished lacquer and strings, softly blurred dark studio backdrop with subtle vignette, high contrast and sharp focus, 9:16 vertical TikTok cover composition, photorealistic, clean bold overlay text \\\"$200\\\".\"}"
     )
 
-    base = host.rstrip("/")
+    base = normalizar_host_ollama(host)
     cuerpo = _preparar_cuerpo_chat(
         modelo=modelo_uso,
         esquema=ESQUEMA_PROMPT_IMAGEN_OLLAMA,
