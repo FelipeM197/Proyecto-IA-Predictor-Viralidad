@@ -9,5 +9,42 @@
     "curva_recompensa_creciente": true,
     "perdida_td_estable": true
   },
-  "iteraciones": []
+  "iteraciones": [
+    {
+      "iteracion": 1,
+      "timestamp": "2026-12-06T04:53:04.921638+00:00",
+      "estado": "DONE",
+      "gpu": "Tesla T4",
+      "hiperparametros": {
+        "episodios": 800,
+        "semilla": 42,
+        "tamano_lote": 64,
+        "tasa_aprendizaje": 0.001,
+        "gamma": 0.95,
+        "tau": 0.02,
+        "epsilon_min": 0.05
+      },
+      "metricas": {
+        "recompensa_media_primeros_100": 0.2105,
+        "recompensa_media_ultimos_100": 0.371,
+        "perdida_td_media_ultimos_100": 0.0301,
+        "score_inicial_medio_ultimos_100": 43.43,
+        "score_final_medio_ultimos_100": 67.87,
+        "delta_score_promedio": 24.44,
+        "pct_episodios_mejorados": 98.0,
+        "pct_cruces_nivel_alto": 21.0,
+        "estabilidad_td_ok": true,
+        "tamano_pesos_kb": 48.73
+      },
+      "meta_cumplida": true,
+      "diagnostico": "La politica Dueling Double DQN convergio en la iteracion 1 sobre Tesla T4: duplico ampliamente el minimo de mejora (+24.44 vs +10.0 pts), mejoro el 98.0% de los episodios finales, mantuvo perdida TD estable (0.0301) y elevo la recompensa media de 0.2105 a 0.3710."
+    }
+  ],
+  "resumen_final": {
+    "meta_cumplida": true,
+    "iteracion_ganadora": 1,
+    "ruta_pesos_locales": "modelos_guardados/rl/politica_optimizador_rl.pt",
+    "ruta_reporte_local": "modelos_guardados/rl/reporte_experimento_rl.json",
+    "ruta_curvas_local": "modelos_guardados/rl/curvas_entrenamiento_rl.png"
+  }
 }
