@@ -89,7 +89,10 @@ def _cargar_candidatos_texto_test(plataforma: str, limite: int = 80, semilla: in
         ruta = settings.DATOS_CRUDOS_DIR / "youtube" / "MXvideos.csv"
         if not ruta.is_file():
             ruta = settings.DATOS_CRUDOS_DIR / "youtube" / "CAvideos.csv"
-        df = pd.read_csv(ruta, usecols=["title", "description"], low_memory=False)
+        try:
+            df = pd.read_csv(ruta, usecols=["title", "description"], encoding="utf-8", low_memory=False)
+        except UnicodeDecodeError:
+            df = pd.read_csv(ruta, usecols=["title", "description"], encoding="latin-1", low_memory=False)
         n_inicio = int(len(df) * 0.85)
         tramo_test = df.iloc[n_inicio:].dropna(subset=["title"])
         combinado = (
