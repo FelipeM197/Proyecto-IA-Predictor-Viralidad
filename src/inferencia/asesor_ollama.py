@@ -14,9 +14,33 @@ import urllib.request
 from PIL import Image
 
 from config import settings
+from src.inferencia.cliente_ollama import (
+    HOST_LOCAL_RESPALDO,
+    TIMEOUT_CONEXION_MAX_SEC,
+    EsquemaCopywritingOllama,
+    EsquemaPromptImagenOllama,
+    EsquemaRecomendacionesOllama,
+    normalizar_host_ollama,
+    obtener_cliente_ollama,
+    reiniciar_circuito_ollama,
+)
 
 PATRON_EMOJIS = re.compile(r"[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0001F1E6-\U0001F1FF]")
 PATRON_NUMERACION = re.compile(r"^\s*(?:\d+[\.\)]\s*|[-*]\s*)")
+
+PERFILES_GENERACION_COPY: dict[str, int] = {
+    "full": 8,
+    "light": 3,
+}
+
+_MODELO_VISION_CONFIGURADO: str | None = None
+
+
+def configurar_modelo_vision(modelo_vision: str | None) -> None:
+    """Fija el modelo visual activo para la sesion sin alterar la firma del predictor."""
+    global _MODELO_VISION_CONFIGURADO
+    limpio = str(modelo_vision or "").strip()
+    _MODELO_VISION_CONFIGURADO = limpio or None
 
 ETIQUETAS_GENERO: dict[str, str] = {
     "acustico_folk": "Acustico / Folk",
@@ -299,34 +323,6 @@ def obtener_acciones_editor(reporte: dict[str, object]) -> list[str]:
 
     return acciones[:8]
 
-def normalizar_host_ollama(host: str | None) -> str:
-    """Normaliza la URL base de Ollama agregando protocolo cuando falta."""
-    valor = (host or "").strip().rstrip("/")
-    if not valor:
-        return settings.OLLAMA_HOST.strip().rstrip("/")
-    if valor.startswith(("http://", "https://")):
-        return valor
-    if ".trycloudflare.com" in valor or "ngrok" in valor:
-        return f"https://{valor}"
-    return f"http://{valor}"
-
-
-def _peticion_json(url: str, cuerpo: dict | None, timeout: float) -> dict:
-    datos = json.dumps(cuerpo).encode("utf-8") if cuerpo is not None else None
-    solicitud = urllib.request.Request(
-        url=url,
-        data=datos,
-        headers={
-            "Content-Type": "application/json",
-            # Cloudflare WAF bloquea el User-Agent generico de Python urllib
-            "User-Agent": "PredictorViralidad/1.0",
-        },
-        method="POST" if datos is not None else "GET",
-    )
-    with urllib.request.urlopen(solicitud, timeout=timeout) as respuesta:
-        return json.loads(respuesta.read().decode("utf-8"))
-
-
 def _preparar_cuerpo_chat(
     modelo: str,
     esquema: dict[str, object],
@@ -358,7 +354,7 @@ def _preparar_cuerpo_chat(
 
 def describir_imagen_ollama(
     imagen_bytes: bytes,
-    modelo_vision: str = "moondream",
+    modelo_vision: str | None = None,
     host: str | None = None,
     modelo_principal: str | None = None,
 ) -> str:
@@ -378,52 +374,54 @@ def describir_imagen_ollama(
         bytes_envio = imagen_bytes
 
     img_b64 = base64.b64encode(bytes_envio).decode("ascii")
-    base = normalizar_host_ollama(host)
-    usa_qwen_vision = bool(
-        modelo_principal and str(modelo_principal).strip().lower().startswith("qwen3.5")
-    )
-    try:
-        if usa_qwen_vision:
-            cuerpo = {
-                "model": str(modelo_principal).strip(),
-                "messages": [
-                    {
-                        "role": "user",
-                        "content": "Describe this image in one short sentence.",
-                        "images": [img_b64],
-                    }
-                ],
-                "stream": False,
-                "think": False,
-                "keep_alive": "5m",
-                "options": {"temperature": 0.0, "num_predict": 65},
-            }
-            datos = _peticion_json(f"{base}/api/chat", cuerpo, timeout=45)
-            contenido = str(datos.get("message", {}).get("content", "")).strip()
-        else:
-            cuerpo = {
-                "model": modelo_vision,
-                "prompt": "Describe this image in one short sentence.",
-                "images": [img_b64],
-                "stream": False,
-                # Libera VRAM al instante para dejar espacio al modelo principal de texto
-                "keep_alive": 0,
-                "options": {"temperature": 0.0, "num_predict": 65},
-            }
-            datos = _peticion_json(f"{base}/api/generate", cuerpo, timeout=35)
-            contenido = str(datos.get("response", "")).strip()
+    cliente = obtener_cliente_ollama()
+
+    modelo_elegido = str(modelo_vision or _MODELO_VISION_CONFIGURADO or "").strip()
+    if modelo_elegido:
+        usa_qwen_vision = modelo_elegido.lower().startswith("qwen3.5")
+        modelo_efectivo = modelo_elegido
+    else:
+        usa_qwen_vision = bool(
+            modelo_principal and str(modelo_principal).strip().lower().startswith("qwen3.5")
+        )
+        modelo_efectivo = str(modelo_principal).strip() if usa_qwen_vision else "moondream"
+
+    if usa_qwen_vision:
+        cuerpo = {
+            "model": modelo_efectivo,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": "Describe this image in one short sentence.",
+                    "images": [img_b64],
+                }
+            ],
+            "stream": False,
+            "think": False,
+            "keep_alive": "5m",
+            "options": {"temperature": 0.0, "num_predict": 65},
+        }
+        res = cliente.enviar_peticion_json("/api/chat", cuerpo, host=host, timeout_sec=45)
+        if not res.exito:
+            return ""
+        msg = res.datos.get("message")
+        contenido = str(msg.get("content", "")).strip() if isinstance(msg, dict) else ""
         return PATRON_EMOJIS.sub("", contenido).strip()
-    except (
-        urllib.error.HTTPError,
-        urllib.error.URLError,
-        socket.timeout,
-        TimeoutError,
-        json.JSONDecodeError,
-        TypeError,
-        ValueError,
-        OSError,
-    ):
+
+    cuerpo = {
+        "model": modelo_efectivo,
+        "prompt": "Describe this image in one short sentence.",
+        "images": [img_b64],
+        "stream": False,
+        # Libera VRAM al instante para dejar espacio al modelo principal de texto
+        "keep_alive": 0,
+        "options": {"temperature": 0.0, "num_predict": 65},
+    }
+    res = cliente.enviar_peticion_json("/api/generate", cuerpo, host=host, timeout_sec=35)
+    if not res.exito:
         return ""
+    contenido = str(res.datos.get("response", "")).strip()
+    return PATRON_EMOJIS.sub("", contenido).strip()
 
 
 def verificar_estado_ollama(
@@ -431,30 +429,7 @@ def verificar_estado_ollama(
     modelo: str | None = None,
 ) -> dict[str, object]:
     """Comprueba disponibilidad de Ollama, latencia de red y presencia del modelo configurado."""
-    base = normalizar_host_ollama(host)
-    modelo_uso = modelo or settings.OLLAMA_MODEL
-    inicio = time.perf_counter()
-    try:
-        datos = _peticion_json(f"{base}/api/tags", None, settings.OLLAMA_TIMEOUT_PING_SEC)
-    except (OSError, ValueError):
-        return {
-            "disponible": False,
-            "modelo_instalado": False,
-            "modelo": modelo_uso,
-            "host": base,
-            "latencia_ms": None,
-        }
-
-    latencia_ms = round((time.perf_counter() - inicio) * 1000.0, 1)
-    nombres = {str(m.get("name", "")) for m in datos.get("models", [])}
-    modelo_instalado = modelo_uso in nombres or any(n.startswith(f"{modelo_uso}:") for n in nombres)
-    return {
-        "disponible": True,
-        "modelo_instalado": modelo_instalado,
-        "modelo": modelo_uso,
-        "host": base,
-        "latencia_ms": latencia_ms,
-    }
+    return obtener_cliente_ollama().verificar_estado(host=host, modelo=modelo)
 
 
 ESQUEMA_RESPUESTA_OLLAMA: dict[str, object] = {
@@ -761,7 +736,6 @@ def generar_recomendaciones_asesor(
     nota_horario = str(diag_horario.get("mensaje_corto", ""))
     horario_optimo = bool(diag_horario.get("es_optima", True))
 
-    base = normalizar_host_ollama(host)
     prompt_sistema, prompt_usuario = construir_prompt_asesor(reporte)
     cuerpo = _preparar_cuerpo_chat(
         modelo=modelo_uso,
@@ -775,28 +749,33 @@ def generar_recomendaciones_asesor(
         repeat_penalty=1.12,
     )
 
-    try:
-        datos = _peticion_json(f"{base}/api/chat", cuerpo, timeout_sec)
-        contenido = str(datos.get("message", {}).get("content", "")).strip()
-        carga = json.loads(contenido)
-        if isinstance(carga, dict) and isinstance(carga.get("recomendaciones"), list):
-            acciones = [_limpiar_accion_texto(el) for el in carga["recomendaciones"]]
-            acciones = [el for el in acciones if el]
-            if len(acciones) >= 6:
-                return {
-                    "exito": True,
-                    "origen": "ollama",
-                    "ollama_disponible": True,
-                    "modelo": modelo_uso,
-                    "recomendaciones": acciones[:8],
-                    "nota_horario": nota_horario,
-                    "horario_optimo": horario_optimo,
-                    "aviso": "",
-                }
-        motivo = "La respuesta de Ollama no cumplio el esquema de recomendaciones."
-    except (urllib.error.HTTPError, urllib.error.URLError, socket.timeout, TimeoutError, json.JSONDecodeError, TypeError, ValueError, OSError) as err:
-        motivo = f"Servidor Ollama fuera de linea o sin respuesta ({err})."
+    res = obtener_cliente_ollama().solicitar_json_estructurado(
+        cuerpo=cuerpo,
+        modelo_pydantic=EsquemaRecomendacionesOllama,
+        host=host,
+        timeout_sec=timeout_sec,
+        max_reintentos_json=1,
+    )
+    if res.exito:
+        acciones = [str(item) for item in list(res.datos.get("recomendaciones") or []) if str(item).strip()]
+        if len(acciones) >= 6:
+            return {
+                "exito": True,
+                "origen": "ollama",
+                "ollama_disponible": True,
+                "modelo": modelo_uso,
+                "recomendaciones": acciones[:8],
+                "nota_horario": nota_horario,
+                "horario_optimo": horario_optimo,
+                "aviso": res.aviso_fallback,
+                "servidor_activo": res.servidor_activo,
+                "host_usado": res.host_usado,
+                "fallback_activado": res.fallback_activado,
+                "aviso_fallback": res.aviso_fallback,
+                "reintento_json_usado": res.reintento_json_usado,
+            }
 
+    motivo = res.error or "La respuesta de Ollama no cumplio el esquema de recomendaciones."
     return {
         "exito": True,
         "origen": "respaldo_determinista",
@@ -806,6 +785,11 @@ def generar_recomendaciones_asesor(
         "nota_horario": nota_horario,
         "horario_optimo": horario_optimo,
         "aviso": f"Ollama no disponible; se generaron recomendaciones deterministas sobre umbrales virales. {motivo}",
+        "servidor_activo": "Respaldo determinista",
+        "host_usado": res.host_usado,
+        "fallback_activado": res.fallback_activado,
+        "aviso_fallback": res.aviso_fallback,
+        "reintento_json_usado": res.reintento_json_usado,
     }
 
 
@@ -1062,7 +1046,6 @@ def generar_ejemplo_descripcion(
         "Salida: {\"titulo_o_gancho\": \"Guitarra electrica disponible por $200, lista para sonar hoy mismo\", \"descripcion_optimizada\": \"Guitarra electrica cuidada y lista para tocar por $200; escribeme por mensaje directo para verla.\\n\\n#GuitarraElectrica #MusicaRock\"}"
     )
 
-    base = normalizar_host_ollama(host)
     cuerpo = _preparar_cuerpo_chat(
         modelo=modelo_uso,
         esquema=ESQUEMA_COPYWRITING_OLLAMA,
@@ -1076,31 +1059,39 @@ def generar_ejemplo_descripcion(
 
     # En reintentos correctivos se permite bajar de 3 hashtags (YouTube penaliza exceso; Instagram usa 1-3)
     min_tags = 0 if (permitir_pocos_hashtags or ajustes_correctivos) else (1 if plataforma == "instagram" else 3)
-    try:
-        datos = _peticion_json(f"{base}/api/chat", cuerpo, timeout_sec)
-        contenido = str(datos.get("message", {}).get("content", "")).strip()
-        carga = json.loads(contenido)
-        if isinstance(carga, dict):
-            titulo = PATRON_EMOJIS.sub("", str(carga.get("titulo_o_gancho", ""))).strip()
-            descripcion = PATRON_EMOJIS.sub("", str(carga.get("descripcion_optimizada", ""))).strip()
-            if titulo and descripcion and _copy_valido(
-                titulo,
-                descripcion,
-                datos_obligatorios,
-                min_hashtags=min_tags,
-            ):
-                return {
-                    "exito": True,
-                    "origen": "ollama",
-                    "ollama_disponible": True,
-                    "modelo": modelo_uso,
-                    "titulo_o_gancho": titulo,
-                    "descripcion_optimizada": descripcion,
-                    "aviso": "",
-                }
+    res = obtener_cliente_ollama().solicitar_json_estructurado(
+        cuerpo=cuerpo,
+        modelo_pydantic=EsquemaCopywritingOllama,
+        host=host,
+        timeout_sec=timeout_sec,
+        max_reintentos_json=1,
+    )
+    if res.exito:
+        titulo = str(res.datos.get("titulo_o_gancho", "")).strip()
+        descripcion = str(res.datos.get("descripcion_optimizada", "")).strip()
+        if titulo and descripcion and _copy_valido(
+            titulo,
+            descripcion,
+            datos_obligatorios,
+            min_hashtags=min_tags,
+        ):
+            return {
+                "exito": True,
+                "origen": "ollama",
+                "ollama_disponible": True,
+                "modelo": modelo_uso,
+                "titulo_o_gancho": titulo,
+                "descripcion_optimizada": descripcion,
+                "aviso": res.aviso_fallback,
+                "servidor_activo": res.servidor_activo,
+                "host_usado": res.host_usado,
+                "fallback_activado": res.fallback_activado,
+                "aviso_fallback": res.aviso_fallback,
+                "reintento_json_usado": res.reintento_json_usado,
+            }
         motivo = "La respuesta de Ollama omitio datos obligatorios o incluyo texto meta."
-    except (urllib.error.HTTPError, urllib.error.URLError, socket.timeout, TimeoutError, json.JSONDecodeError, TypeError, ValueError, OSError) as err:
-        motivo = f"Servidor Ollama fuera de linea o sin respuesta ({err})."
+    else:
+        motivo = res.error or "Servidor Ollama fuera de linea o sin respuesta."
 
     titulo_respaldo, descripcion_respaldo = _respaldo_copywriting(
         base_texto,
@@ -1116,6 +1107,11 @@ def generar_ejemplo_descripcion(
         "titulo_o_gancho": titulo_respaldo,
         "descripcion_optimizada": descripcion_respaldo,
         "aviso": f"Ollama no disponible; se genero una plantilla base de respaldo. {motivo}",
+        "servidor_activo": "Respaldo determinista",
+        "host_usado": res.host_usado,
+        "fallback_activado": res.fallback_activado,
+        "aviso_fallback": res.aviso_fallback,
+        "reintento_json_usado": res.reintento_json_usado,
     }
 
 
@@ -1205,6 +1201,7 @@ def generar_y_validar_descripcion(
     host: str | None = None,
     intentos: int = 2,
     timeout_sec: float = settings.OLLAMA_TIMEOUT_SEC,
+    perfil_generacion: str | None = None,
 ) -> dict[str, object]:
     """Genera candidatos de copywriting y los re-evalua con el motor para evitar caidas de score."""
     plataforma = str(reporte.get("plataforma", "youtube")).strip().lower()
@@ -1245,7 +1242,11 @@ def generar_y_validar_descripcion(
         if score_actual is None and rep_orig.get("score_global") is not None:
             score_actual = round(float(rep_orig["score_global"]), 1)
 
-    total_intentos = max(1, int(intentos))
+    perfil_limpio = str(perfil_generacion or "").strip().lower()
+    if perfil_limpio in PERFILES_GENERACION_COPY:
+        total_intentos = PERFILES_GENERACION_COPY[perfil_limpio]
+    else:
+        total_intentos = max(1, int(intentos))
     mejor_candidato: dict[str, object] | None = None
     mejor_score = -1.0
     ajustes_pendientes: list[str] = []
@@ -1290,6 +1291,10 @@ def generar_y_validar_descripcion(
             mejor_score = score_cand
             ajustes_ganadores = list(ajustes_pendientes)
 
+        # Sin Ollama activo las plantillas deterministas no mejoran con reintentos de prompt
+        if candidato.get("origen") == "respaldo_determinista":
+            break
+
         if score_actual is None or score_cand > score_actual:
             break
 
@@ -1331,6 +1336,8 @@ def generar_y_validar_descripcion(
         )
     mejor_candidato["intentos_realizados"] = intentos_realizados
     mejor_candidato["ajustes_aplicados"] = ajustes_ganadores
+    mejor_candidato["perfil_generacion"] = perfil_limpio or "personalizado"
+    mejor_candidato["max_candidatos"] = total_intentos
     return mejor_candidato
 
 
@@ -1492,7 +1499,6 @@ def generar_prompt_imagen(
         "Salida: {\"instruccion_edicion_es\": \"Deja la guitarra electrica roja como elemento central y limpia o desenfoca los muebles del fondo para que nada distraiga. Aplica luz lateral marcada para resaltar el acabado brillante del cuerpo.\", \"prompt_imagen_en\": \"Commercial product photography of a glossy red electric guitar standing upright as the central focal point, dramatic warm side lighting highlighting the polished lacquer and strings, softly blurred dark studio backdrop with subtle vignette, high contrast and sharp focus, 9:16 vertical TikTok cover composition, photorealistic, clean bold overlay text \\\"$200\\\".\"}"
     )
 
-    base = normalizar_host_ollama(host)
     cuerpo = _preparar_cuerpo_chat(
         modelo=modelo_uso,
         esquema=ESQUEMA_PROMPT_IMAGEN_OLLAMA,
@@ -1504,26 +1510,32 @@ def generar_prompt_imagen(
         num_predict=480,
     )
 
-    try:
-        datos = _peticion_json(f"{base}/api/chat", cuerpo, timeout_sec)
-        contenido = str(datos.get("message", {}).get("content", "")).strip()
-        carga = json.loads(contenido)
-        if isinstance(carga, dict):
-            prompt_en = PATRON_EMOJIS.sub("", str(carga.get("prompt_imagen_en", ""))).strip()
-            instruccion_es = PATRON_EMOJIS.sub("", str(carga.get("instruccion_edicion_es", ""))).strip()
-            if prompt_en and instruccion_es:
-                return {
-                    "exito": True,
-                    "origen": "ollama",
-                    "ollama_disponible": True,
-                    "modelo": modelo_uso,
-                    "prompt_imagen_en": prompt_en,
-                    "instruccion_edicion_es": instruccion_es,
-                    "aviso": "",
-                }
-        motivo = "La respuesta de Ollama no incluyo ambos campos requeridos."
-    except (urllib.error.HTTPError, urllib.error.URLError, socket.timeout, TimeoutError, json.JSONDecodeError, TypeError, ValueError, OSError) as err:
-        motivo = f"Servidor Ollama fuera de linea o sin respuesta ({err})."
+    res = obtener_cliente_ollama().solicitar_json_estructurado(
+        cuerpo=cuerpo,
+        modelo_pydantic=EsquemaPromptImagenOllama,
+        host=host,
+        timeout_sec=timeout_sec,
+        max_reintentos_json=1,
+    )
+    if res.exito:
+        prompt_en = str(res.datos.get("prompt_imagen_en", "")).strip()
+        instruccion_es = str(res.datos.get("instruccion_edicion_es", "")).strip()
+        if prompt_en and instruccion_es:
+            return {
+                "exito": True,
+                "origen": "ollama",
+                "ollama_disponible": True,
+                "modelo": modelo_uso,
+                "prompt_imagen_en": prompt_en,
+                "instruccion_edicion_es": instruccion_es,
+                "aviso": res.aviso_fallback,
+                "servidor_activo": res.servidor_activo,
+                "host_usado": res.host_usado,
+                "fallback_activado": res.fallback_activado,
+                "aviso_fallback": res.aviso_fallback,
+                "reintento_json_usado": res.reintento_json_usado,
+            }
+    motivo = res.error or "La respuesta de Ollama no incluyo ambos campos requeridos."
 
     prompt_respaldo, instruccion_respaldo = _respaldo_prompt_imagen(
         plataforma=plataforma,
@@ -1540,6 +1552,11 @@ def generar_prompt_imagen(
         "prompt_imagen_en": prompt_respaldo,
         "instruccion_edicion_es": instruccion_respaldo,
         "aviso": f"Ollama no disponible; se genero una guia visual de respaldo. {motivo}",
+        "servidor_activo": "Respaldo determinista",
+        "host_usado": res.host_usado,
+        "fallback_activado": res.fallback_activado,
+        "aviso_fallback": res.aviso_fallback,
+        "reintento_json_usado": res.reintento_json_usado,
     }
 
 
@@ -1682,7 +1699,6 @@ def responder_chat_acotado_stream(
     mensajes.append({"role": "user", "content": consulta})
 
     modelo_uso = modelo or settings.OLLAMA_MODEL
-    base = normalizar_host_ollama(host)
     cuerpo: dict[str, object] = {
         "model": modelo_uso,
         "messages": mensajes,
@@ -1697,37 +1713,16 @@ def responder_chat_acotado_stream(
     if str(modelo_uso).strip().lower().startswith("qwen3"):
         cuerpo["think"] = False
 
-    solicitud = urllib.request.Request(
-        url=f"{base}/api/chat",
-        data=json.dumps(cuerpo).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "User-Agent": "PredictorViralidad/1.0",
-        },
-        method="POST",
-    )
+    emitido = False
+    for trozo_limpio, _meta in obtener_cliente_ollama().abrir_stream_chat(
+        cuerpo=cuerpo,
+        host=host,
+        timeout_sec=timeout_sec,
+    ):
+        emitido = True
+        yield trozo_limpio
 
-    try:
-        emitido = False
-        with urllib.request.urlopen(solicitud, timeout=timeout_sec) as respuesta:
-            for linea_bytes in respuesta:
-                linea = linea_bytes.decode("utf-8", errors="ignore").strip()
-                if not linea:
-                    continue
-                try:
-                    evento = json.loads(linea)
-                except ValueError:
-                    continue
-                trozo = str(evento.get("message", {}).get("content", ""))
-                trozo_limpio = PATRON_EMOJIS.sub("", trozo)
-                if trozo_limpio:
-                    emitido = True
-                    yield trozo_limpio
-                if evento.get("done"):
-                    break
-        if not emitido:
-            yield "No se recibio respuesta del servidor Ollama para esta consulta."
-    except (urllib.error.HTTPError, urllib.error.URLError, socket.timeout, TimeoutError, ValueError, OSError):
+    if not emitido:
         score_g = reporte.get("score_global", "N/A")
         plat = reporte.get("plataforma", "tiktok")
         acciones_txt = _extraer_acciones_rl_texto(plan_efectivo, str(plat))

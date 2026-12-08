@@ -14,11 +14,13 @@ import streamlit as st
 
 from config import settings
 from src.inferencia.asesor_ollama import (
+    configurar_modelo_vision,
     generar_prompt_imagen,
     generar_recomendaciones_asesor,
     generar_y_validar_descripcion,
     normalizar_host_ollama,
     obtener_plan_rl_desde_reporte,
+    reiniciar_circuito_ollama,
     responder_chat_acotado_stream,
     verificar_estado_ollama,
 )
@@ -36,6 +38,16 @@ OPCIONES_MODELOS_OLLAMA = {
     "Equilibrado - Qwen 3.5 4B (Texto + Vision)": "qwen3.5:4b",
     "Maxima calidad texto - Qwen 2.5 7B": "qwen2.5:7b",
     "Rapido / Ligero - Llama 3.2 3B": "llama3.2:3b",
+}
+
+OPCIONES_MODELOS_VISION = {
+    "Qwen 3.5 4B (Vision multimodal)": "qwen3.5:4b",
+    "Moondream (Vision ligera local)": "moondream",
+}
+
+OPCIONES_PERFIL_GENERACION = {
+    "Full - RTX 4060 (N=8 candidatos)": "full",
+    "Light - Rapido (N=3 candidatos)": "light",
 }
 
 ETIQUETAS_GENEROS = {
@@ -138,6 +150,21 @@ def main() -> None:
         )
         modelo_seleccionado = OPCIONES_MODELOS_OLLAMA[etiqueta_modelo]
 
+        etiqueta_vision = st.selectbox(
+            "Modelo visual (portadas)",
+            options=list(OPCIONES_MODELOS_VISION.keys()),
+            index=0,
+        )
+        modelo_vision_seleccionado = OPCIONES_MODELOS_VISION[etiqueta_vision]
+
+        etiqueta_perfil = st.selectbox(
+            "Perfil de generacion (Copywriter)",
+            options=list(OPCIONES_PERFIL_GENERACION.keys()),
+            index=0,
+            help="Full evalua hasta 8 candidatos en RTX 4060/Colab; Light evalua hasta 3 candidatos.",
+        )
+        perfil_generacion = OPCIONES_PERFIL_GENERACION[etiqueta_perfil]
+
         servidor_ia = st.radio(
             "Servidor de modelos IA",
             options=["Local (esta PC)", "Remoto (Google Colab GPU)"],
@@ -146,16 +173,17 @@ def main() -> None:
         if servidor_ia == "Remoto (Google Colab GPU)":
             url_colab = st.text_input(
                 "URL del tunel de Colab",
-                placeholder="https://xxxx.trycloudflare.com",
+                placeholder="https://xxxx.ngrok-free.app o https://xxxx.trycloudflare.com",
                 key="url_ollama_colab",
             )
-            if st.button("Probar conexion", use_container_width=True):
-                _verificar_estado_ollama_cacheado.clear()
             host_activo = normalizar_host_ollama(url_colab) if url_colab.strip() else ""
-            etiqueta_servidor = "Colab Remoto"
+            if st.button("Probar conexion", use_container_width=True):
+                reiniciar_circuito_ollama(host_activo or None)
+                _verificar_estado_ollama_cacheado.clear()
+            etiqueta_servidor = "Colab GPU"
         else:
             host_activo = normalizar_host_ollama(settings.OLLAMA_HOST)
-            etiqueta_servidor = "Local"
+            etiqueta_servidor = "Local RTX/CPU"
 
         with st.expander("Ajuste manual de genero (opcional)", expanded=False):
             opciones_genero = ["auto", *GENEROS_CONTRATO]
@@ -173,21 +201,27 @@ def main() -> None:
         st.divider()
         st.subheader("Estado del Asesor IA")
         if not host_activo:
-            st.info("Pega la URL publica de Cloudflare generada en Colab para conectar.")
+            st.info("Pega la URL publica de ngrok o Cloudflare generada en Colab para conectar.")
         else:
             estado_ollama = _verificar_estado_ollama_cacheado(
                 modelo=modelo_seleccionado,
                 host=host_activo,
             )
+            servidor_reportado = str(estado_ollama.get("servidor_activo") or etiqueta_servidor)
+            host_efectivo = str(estado_ollama.get("host") or host_activo)
             latencia = estado_ollama.get("latencia_ms")
             sufijo_latencia = f" | {int(round(float(latencia)))} ms" if latencia is not None else ""
+
+            if estado_ollama.get("fallback_activado") and estado_ollama.get("aviso_fallback"):
+                st.warning(str(estado_ollama["aviso_fallback"]))
+
             if estado_ollama["disponible"] and estado_ollama["modelo_instalado"]:
                 st.success(
-                    f"Ollama en linea - {etiqueta_servidor} ({estado_ollama['modelo']}){sufijo_latencia}"
+                    f"Servidor activo: {servidor_reportado} ({estado_ollama['modelo']}){sufijo_latencia}"
                 )
             elif estado_ollama["disponible"]:
                 st.warning(
-                    f"Ollama activo en {etiqueta_servidor}, pero falta descargar "
+                    f"Ollama activo en {servidor_reportado}, pero falta descargar "
                     f"{estado_ollama['modelo']}. Se usara respaldo determinista."
                 )
             else:
@@ -196,24 +230,19 @@ def main() -> None:
                     "Se activara el respaldo determinista automatico."
                 )
 
-            if modelo_seleccionado == "qwen3.5:4b":
-                if estado_ollama["disponible"] and estado_ollama["modelo_instalado"]:
-                    st.success(f"Vision nativa en linea - {etiqueta_servidor} (qwen3.5:4b)")
-                elif estado_ollama["disponible"]:
-                    st.caption("Vision offline: falta instalar qwen3.5:4b.")
-                else:
-                    st.caption("Vision offline (qwen3.5:4b): solo CLIP activo.")
+            if modelo_vision_seleccionado == modelo_seleccionado:
+                estado_vision = estado_ollama
             else:
                 estado_vision = _verificar_estado_ollama_cacheado(
-                    modelo="moondream",
-                    host=host_activo,
+                    modelo=modelo_vision_seleccionado,
+                    host=host_efectivo,
                 )
-                if estado_vision["disponible"] and estado_vision["modelo_instalado"]:
-                    st.success(f"Vision en linea - {etiqueta_servidor} (moondream)")
-                elif estado_vision["disponible"]:
-                    st.caption("Vision offline: falta instalar moondream.")
-                else:
-                    st.caption("Vision offline (moondream): solo CLIP activo.")
+            if estado_vision["disponible"] and estado_vision["modelo_instalado"]:
+                st.success(f"Vision en linea - {servidor_reportado} ({modelo_vision_seleccionado})")
+            elif estado_vision["disponible"]:
+                st.caption(f"Vision offline: falta instalar {modelo_vision_seleccionado}.")
+            else:
+                st.caption(f"Vision offline ({modelo_vision_seleccionado}): solo CLIP activo.")
 
     st.session_state.setdefault("texto_publicacion_input", "")
 
@@ -360,6 +389,7 @@ def main() -> None:
             motor = _cargar_motor_cacheado()
             bytes_imagen = archivo_imagen.getvalue() if archivo_imagen is not None else None
             host_inferencia = host_activo or None
+            configurar_modelo_vision(modelo_vision_seleccionado)
             if archivo_video is not None:
                 bytes_video = archivo_video.getvalue()
                 reporte = motor.evaluar_video_completo(
@@ -404,13 +434,29 @@ def main() -> None:
                 motor=motor,
                 modelo=modelo_seleccionado,
                 host=host_inferencia,
-                intentos=2,
+                perfil_generacion=perfil_generacion,
             )
             prompt_portada = generar_prompt_imagen(
                 reporte,
                 recomendaciones_lista,
                 host=host_inferencia,
                 modelo=modelo_seleccionado,
+            )
+            fallback_en_ejecucion = bool(
+                asesoria.get("fallback_activado")
+                or ejemplo_copy.get("fallback_activado")
+                or prompt_portada.get("fallback_activado")
+            )
+            aviso_fallback_ejecucion = str(
+                asesoria.get("aviso_fallback")
+                or ejemplo_copy.get("aviso_fallback")
+                or prompt_portada.get("aviso_fallback")
+                or ""
+            )
+            servidor_ejecucion = str(
+                asesoria.get("servidor_activo")
+                or prompt_portada.get("servidor_activo")
+                or etiqueta_servidor
             )
             st.session_state["ultimo_analisis"] = {
                 "reporte": reporte,
@@ -420,6 +466,11 @@ def main() -> None:
                 "prompt_portada": prompt_portada,
                 "host_inferencia": host_inferencia,
                 "modelo_seleccionado": modelo_seleccionado,
+                "modelo_vision_seleccionado": modelo_vision_seleccionado,
+                "perfil_generacion": perfil_generacion,
+                "servidor_activo": servidor_ejecucion,
+                "fallback_activado": fallback_en_ejecucion,
+                "aviso_fallback": aviso_fallback_ejecucion,
             }
             st.session_state["chat_historial"] = []
 
@@ -440,6 +491,15 @@ def main() -> None:
 
     with tab_resultados:
         st.subheader("Resultado de tu Publicacion")
+        servidor_res = str(analisis_guardado.get("servidor_activo") or etiqueta_servidor)
+        vision_res = str(analisis_guardado.get("modelo_vision_seleccionado") or modelo_vision_seleccionado)
+        perfil_res = str(analisis_guardado.get("perfil_generacion") or perfil_generacion)
+        st.caption(
+            f"Servidor IA activo: {servidor_res} | Modelo texto: {modelo_chat} | "
+            f"Modelo visual: {vision_res} | Perfil Copywriter: {perfil_res}"
+        )
+        if analisis_guardado.get("fallback_activado") and analisis_guardado.get("aviso_fallback"):
+            st.warning(str(analisis_guardado["aviso_fallback"]))
         if reporte.get("aviso_imagen"):
             st.warning(str(reporte["aviso_imagen"]))
         if reporte.get("aviso_audio_video"):

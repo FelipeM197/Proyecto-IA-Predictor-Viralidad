@@ -1,63 +1,48 @@
-# Servidor Ollama en GPU de Google Colab: resumen y guia de uso
+# Servidor Ollama en Google Colab: guia de arranque rapido y defensa en vivo
 
-Esta guia resume la infraestructura de inferencia remota implementada para `predictor_engagement_audio` y explica como levantar el servidor en Google Colab con GPU para conectarlo a `app.py` sin tokens ni cuentas externas.
+Levantar `qwen2.5:7b`, `qwen3.5:4b`, `llama3.2:3b` y `moondream` desde cero en Colab consume casi 12 GB de ancho de banda y varios minutos de espera. Para evitar caidas o retrasos frente al jurado, el cuaderno `notebooks/colab_servidor_ollama_gpu.ipynb` guarda los pesos en Google Drive, los fija en VRAM antes de exponer el servicio y combina un tunel primario estable con respaldo automatico.
 
-## Enlace activo de la sesion actual
+## Que cambia en la arquitectura endurecida
 
-- URL publica del tunel: `https://grill-greatly-certainly-flights.trycloudflare.com`
-- Estado comprobado en Colab: `qwen3.5:4b` cargado en **100% GPU** sobre **Tesla T4** (`3.1 GB` de modelo, `3769 MiB / 15360 MiB` en VRAM, arranque inicial de `llama-server` en `27.16 s`).
+El cuaderno ya no depende de descargas repetidas ni de un unico tunel temporal. Google Drive actua como disco persistente mediante `OLLAMA_MODELS=/content/drive/MyDrive/ollama_cache`. La primera sesion descarga los cuatro modelos y los deja guardados; en sesiones siguientes, Ollama los lee directo desde Drive.
 
-Los subdominios `trycloudflare.com` son temporales y cambian cada vez que reinicias el entorno de Colab. Si cierras la pestana o caduca el entorno de ejecucion, ejecuta de nuevo la celda del tunel para obtener una URL nueva.
+Dos variables mantienen la latencia estable durante toda la demostracion. `OLLAMA_KEEP_ALIVE=-1` impide que Ollama expulse los pesos de la GPU tras unos minutos de inactividad, mientras `OLLAMA_MAX_LOADED_MODELS=2` permite sostener en memoria un modelo de texto (`qwen2.5:7b`) y el modelo visual (`qwen3.5:4b`) al mismo tiempo. Antes de abrir la URL publica, una celda de pre-warm envia una consulta minima a ambos modelos para eliminar el arranque en frio.
 
----
+En la salida de red opera un tunel dual. Si registraste `NGROK_AUTHTOKEN` en los secretos de Colab, `ngrok` levanta el enlace primario y admite un dominio estatico gratuito con `NGROK_DOMAIN`. Cuando ese token falta o `ngrok` falla, el notebook arranca `cloudflared` con `--http-host-header=localhost:11434` para evitar rechazos HTTP 403 en Ollama.
 
-## Que se implemento (Fase 1)
+## Resiliencia en la aplicacion local (`app.py`)
 
-1. **Cuaderno de servidor GPU (`notebooks/colab_servidor_ollama_gpu.ipynb`):**
-   - **Celda 1:** verifica la GPU asignada (`nvidia-smi`), instala `zstd` y `pciutils`, e instala Ollama.
-   - **Celda 2:** configura `OLLAMA_HOST=0.0.0.0:11434`, `OLLAMA_ORIGINS=*` y `OLLAMA_KEEP_ALIVE=10m`, lanza `ollama serve` en segundo plano con log en `/tmp/ollama.log` y espera respuesta `200` en `127.0.0.1:11434/api/tags`.
-   - **Celda 3:** descarga los cuatro modelos usados por el proyecto (`qwen3.5:4b`, `qwen2.5:7b`, `llama3.2:3b` y `moondream`) y lista los disponibles.
-   - **Celda 4:** descarga `cloudflared` si falta, abre el tunel HTTPS con `--http-host-header=localhost:11434` (obligatorio para que Ollama no rechace las cabeceras de `trycloudflare.com` con HTTP `403`) y verifica el tunel o confirma que `cloudflared` y Ollama local siguen activos si el DNS interno de Colab retrasa la resolucion.
-   - **Celda 5:** envia una prueba de humo a `qwen3.5:4b` (`"think": False`, `timeout=120`) para cargar el modelo en VRAM y confirmar respuesta desde GPU.
+El cliente `src/inferencia/cliente_ollama.py` protege la interfaz Streamlit contra cortes de red o suspensiones de Colab. Toda llamada remota pasa por un circuit-breaker con limite de conexion de 4 segundos. Si el tunel no responde a tiempo o devuelve error, el cliente abre el circuito por 30 segundos y conmuta al servidor local (`http://127.0.0.1:11434`) en tu RTX 4060 o CPU; si el servidor local tampoco esta activo, entrega las respuestas deterministas sin congelar la pantalla.
 
-2. **Soporte de host remoto en inferencia (`src/inferencia/`):**
-   - En `src/inferencia/asesor_ollama.py` se agrego `normalizar_host_ollama(host)` (limpia barras finales y antepone `https://` para `.trycloudflare.com` o `ngrok` y `http://` para hosts locales o IP; si llega vacio usa `settings.OLLAMA_HOST`).
-   - `_peticion_json` ahora envia `User-Agent: PredictorViralidad/1.0` para evitar bloqueos del WAF de Cloudflare sobre peticiones hechas con `urllib`.
-   - `verificar_estado_ollama`, `describir_imagen_ollama`, `generar_recomendaciones_asesor`, `generar_ejemplo_descripcion` y `generar_prompt_imagen` aceptan `host: str | None = None` de forma retrocompatible, y `verificar_estado_ollama` reporta `latencia_ms` y `host`.
-   - En `src/inferencia/predictor_multimodal.py`, `MotorInferenciaMultimodal.predecir(...)` acepta `host_ollama: str | None = None` y lo reenvia a `describir_imagen_ollama`.
+En la barra lateral de `app.py` cuentas con dos selectores nuevos para ajustar la carga al entorno:
 
-3. **Selector de servidor en la interfaz (`app.py`):**
-   - La barra lateral incluye el selector **Servidor de modelos IA** con las opciones **Local (esta PC)** y **Remoto (Google Colab GPU)**.
-   - En modo remoto aparece el campo **URL del tunel de Colab** y el boton **Probar conexion**, que limpia la cache de estado (`_verificar_estado_ollama_cacheado.clear()`) y muestra el modo activo junto a la latencia en `ms`.
-   - Toda la inferencia multimodal (vision, recomendaciones, copywriting y prompt de portada) usa el servidor seleccionado.
+- **Modelo visual (portadas):** elige entre `qwen3.5:4b` (mayor detalle descriptivo) y `moondream` (respaldo rapido y ligero).
+- **Perfil de generacion (Copywriter):** usa `full` (`N=8` candidatos) cuando trabajes con la RTX 4060 o Colab GPU, y cambia a `light` (`N=3` candidatos) si buscas menor tiempo de espera.
 
-4. **Pruebas y subagentes:**
-   - Subagentes registrados en `.agents/agents/`: `colab-infra-dev.md`, `qa-tester-infra.md` y `security-auditor.md`.
-   - Pruebas agregadas en `tests/test_fase4_fusion_y_ollama.py` para `normalizar_host_ollama`, llamadas simuladas a `trycloudflare.com` y validacion estructural del cuaderno Colab (`38 passed`).
+Cuando ocurre un fallo remoto, el panel lateral y la pestana de resultados muestran cual servidor atendio la peticion (`Colab GPU`, `Local RTX/CPU` o `Respaldo determinista`) y un aviso limpio del cambio automatico.
 
----
+## Preparacion recomendada con cuenta limpia para la defensa
 
-## Como usarlo paso a paso
+Conviene preparar una cuenta de Google dedicada exclusivamente a la exposicion antes del dia de la defensa. Eso evita que cuotas agotadas de GPU gratuita en tu cuenta diaria bloqueen el entorno en el peor momento.
 
-### 1. Levantar el servidor en Google Colab
-1. Abre Google Colab, sube `notebooks/colab_servidor_ollama_gpu.ipynb` y selecciona un entorno con GPU (`Entorno de ejecucion > Cambiar tipo de entorno de ejecucion > GPU T4/L4/A100`).
-2. Ejecuta las celdas **1, 2, 3, 4 y 5** en orden.
-3. Copia la URL impresa en la **Celda 4** con formato `https://xxxx.trycloudflare.com`.
-4. Deja abierta la pestana de Colab mientras trabajas con la aplicacion local.
+1. Abre Google Colab con la cuenta limpia y sube `notebooks/colab_servidor_ollama_gpu.ipynb`.
+2. Selecciona un entorno con GPU (`Entorno de ejecucion > Cambiar tipo de entorno de ejecucion > GPU T4`).
+3. En el panel de Secretos de Colab (icono de llave en la izquierda), agrega `NGROK_AUTHTOKEN` con tu token gratuito de ngrok y, si ya reservaste tu subdominio fijo, agrega `NGROK_DOMAIN` con ese host sin `https://`.
+4. Ejecuta todas las celdas una vez el dia previo para poblar `/content/drive/MyDrive/ollama_cache` con los cuatro modelos.
+5. Diez minutos antes de presentar, inicia la sesion en esa misma cuenta y ejecuta las celdas en orden: el montaje de Drive reutilizara los modelos guardados, la celda de pre-warm fijara `qwen2.5:7b` y `qwen3.5:4b` en VRAM y el tunel mostrara tu URL publica.
 
-### 2. Conectar `app.py` al servidor remoto
-1. En tu PC, activa el entorno virtual y arranca Streamlit:
-   ```powershell
-   .\.venv\Scripts\streamlit.exe run app.py
-   ```
-2. En la barra lateral izquierda, cambia **Servidor de modelos IA** a **Remoto (Google Colab GPU)**.
-3. Pega la URL del tunel en **URL del tunel de Colab** y pulsa **Probar conexion**.
-4. Verifica que aparezca el indicador `Ollama en linea - Colab Remoto (...)` con la latencia en milisegundos y ejecuta tus analisis normalmente.
+## Conexion rapida en PC local (Windows)
 
----
+Arranca Streamlit desde el entorno virtual del proyecto:
 
-## Solucion rapida de problemas frecuentes
+```powershell
+.\.venv\Scripts\streamlit.exe run app.py
+```
 
-- **`gaierror` en la Celda 4 dentro de Colab:** el resolver DNS interno de Colab suele tardar o bloquear subdominios `trycloudflare.com` recien creados. Si `cloudflared` ya imprimio la URL y reporta modelos locales listos, prueba la URL directamente desde `app.py` en tu PC.
-- **Primer timeout al consultar un modelo:** la carga inicial desde disco a VRAM tarda entre 20 y 40 segundos en una Tesla T4 (`27.16 s` observados con `qwen3.5:4b`). La segunda consulta ya responde rapido porque `OLLAMA_KEEP_ALIVE=10m` mantiene el modelo en GPU.
-- **Error de conexion tras un descanso largo:** Colab suspende sesiones inactivas y destruye el tunel temporal. Vuelve a ejecutar las celdas **2, 4 y 5** y pega la nueva URL en `app.py`.
+En la barra lateral, cambia **Servidor de modelos IA** a **Remoto (Google Colab GPU)**, pega la URL generada en Colab y pulsa **Probar conexion**. Si usas un dominio estatico de `ngrok`, esa URL no cambia entre sesiones; con `cloudflared`, reemplaza el subdominio cada vez que reinicies el cuaderno.
+
+## Fallos tipicos y solucion inmediata
+
+- **Aviso de pantalla intermedia en ngrok gratuito:** `cliente_ollama.py` envia la cabecera `ngrok-skip-browser-warning: true` y `User-Agent: PredictorViralidad/1.0`, de modo que las llamadas desde `app.py` cruzan directo sin HTML intermedio.
+- **Corte del tunel en mitad de la defensa:** no detengas la presentacion. En menos de 4 segundos `app.py` conmutara al Ollama local de tu RTX 4060 o al respaldo determinista. Si luego reactivas Colab, pulsa **Probar conexion** para reiniciar el circuit-breaker y volver a la GPU remota.
+- **Error de cuota de GPU en Colab:** cambia a la cuenta secundaria que ya tiene acceso al mismo cuaderno o comparte la carpeta `ollama_cache` de Drive con esa cuenta para evitar descargar los modelos otra vez.
