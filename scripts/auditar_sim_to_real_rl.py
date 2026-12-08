@@ -14,7 +14,6 @@ RAIZ_PROYECTO = Path(__file__).resolve().parent.parent
 if str(RAIZ_PROYECTO) not in sys.path:
     sys.path.insert(0, str(RAIZ_PROYECTO))
 
-import src.inferencia.predictor_multimodal as pm
 from src.inferencia.predictor_multimodal import obtener_motor
 from src.preprocesamiento.limpieza_texto_10_secciones import _extraer_rasgos_lexicos
 from src.rl.agente_rl_pytorch import RUTA_PESOS_DEFECTO, recomendar_plan_rl
@@ -187,87 +186,82 @@ def ejecutar_auditoria() -> dict[str, object]:
     casos = _construir_casos_prueba()
     resultados: list[dict[str, object]] = []
     violaciones_masking = 0
-    fn_vision_original = pm.describir_imagen_ollama
-    pm.describir_imagen_ollama = lambda *args, **kwargs: ""
 
-    try:
-        with tempfile.TemporaryDirectory() as dir_tmp:
-            raiz_tmp = Path(dir_tmp)
-            for caso in casos:
-                plat = str(caso["plataforma"])
-                mods = set(caso["modalidades"])  # type: ignore[arg-type]
-                texto_ini = str(caso["texto"])
-                hora_ini = int(caso["hora"])  # type: ignore[arg-type]
-                tema = str(caso["tema"])
+    with tempfile.TemporaryDirectory() as dir_tmp:
+        raiz_tmp = Path(dir_tmp)
+        for caso in casos:
+            plat = str(caso["plataforma"])
+            mods = set(caso["modalidades"])  # type: ignore[arg-type]
+            texto_ini = str(caso["texto"])
+            hora_ini = int(caso["hora"])  # type: ignore[arg-type]
+            tema = str(caso["tema"])
 
-                ruta_img_ini: Path | None = None
-                if "imagen" in mods:
-                    ruta_img_ini = _crear_portada_suboptima(raiz_tmp / f"ini_{caso['id']}.png", int(caso["id"]))  # type: ignore[arg-type]
+            ruta_img_ini: Path | None = None
+            if "imagen" in mods:
+                ruta_img_ini = _crear_portada_suboptima(raiz_tmp / f"ini_{caso['id']}.png", int(caso["id"]))  # type: ignore[arg-type]
 
-                rep_antes = motor.predecir(
-                    plataforma=plat,
-                    texto=texto_ini,
-                    hora_publicacion=hora_ini,
-                    imagen=ruta_img_ini,
-                )
-                score_real_antes = float(rep_antes["score_global"])  # type: ignore[arg-type]
+            rep_antes = motor.predecir(
+                plataforma=plat,
+                texto=texto_ini,
+                hora_publicacion=hora_ini,
+                imagen=ruta_img_ini,
+            )
+            score_real_antes = float(rep_antes["score_global"])  # type: ignore[arg-type]
 
-                estado_dic = _estado_desde_prediccion(texto_ini, hora_ini, plat, rep_antes)
-                plan = recomendar_plan_rl(
-                    estado_dic,
-                    ruta_pesos=RUTA_PESOS_DEFECTO,
-                    plataforma=plat,
-                    modalidades_activas=mods,
-                )
+            estado_dic = _estado_desde_prediccion(texto_ini, hora_ini, plat, rep_antes)
+            plan = recomendar_plan_rl(
+                estado_dic,
+                ruta_pesos=RUTA_PESOS_DEFECTO,
+                plataforma=plat,
+                modalidades_activas=mods,
+            )
 
-                bloqueadas = acciones_bloqueadas_por_modalidades(mods)
-                ids_plan = [int(a["id_accion"]) for a in plan["acciones"]]  # type: ignore[index]
-                if any(aid in bloqueadas for aid in ids_plan):
-                    violaciones_masking += 1
+            bloqueadas = acciones_bloqueadas_por_modalidades(mods)
+            ids_plan = [int(a["id_accion"]) for a in plan["acciones"]]  # type: ignore[index]
+            if any(aid in bloqueadas for aid in ids_plan):
+                violaciones_masking += 1
 
-                texto_fin = texto_ini
-                hora_fin = hora_ini
-                ruta_img_fin = ruta_img_ini
-                for id_accion in ids_plan:
-                    if id_accion == 1:
-                        hora_fin = {"youtube": 17, "tiktok": 18, "instagram": 19}[plat]
-                    elif id_accion == 4:
-                        texto_fin = _mejorar_texto_plataforma(texto_fin, plat, tema)
-                    elif id_accion == 5:
-                        texto_fin = _aplicar_hashtags(texto_fin, plat)
-                    elif id_accion in (6, 7) and ruta_img_fin is not None:
-                        destino_img = raiz_tmp / f"fin_{caso['id']}_{id_accion}.png"
-                        ruta_img_fin = _mejorar_portada_opencv(ruta_img_fin, destino_img, fuerte=(id_accion == 6))
+            texto_fin = texto_ini
+            hora_fin = hora_ini
+            ruta_img_fin = ruta_img_ini
+            for id_accion in ids_plan:
+                if id_accion == 1:
+                    hora_fin = {"youtube": 17, "tiktok": 18, "instagram": 19}[plat]
+                elif id_accion == 4:
+                    texto_fin = _mejorar_texto_plataforma(texto_fin, plat, tema)
+                elif id_accion == 5:
+                    texto_fin = _aplicar_hashtags(texto_fin, plat)
+                elif id_accion in (6, 7) and ruta_img_fin is not None:
+                    destino_img = raiz_tmp / f"fin_{caso['id']}_{id_accion}.png"
+                    ruta_img_fin = _mejorar_portada_opencv(ruta_img_fin, destino_img, fuerte=(id_accion == 6))
 
-                rep_despues = motor.predecir(
-                    plataforma=plat,
-                    texto=texto_fin,
-                    hora_publicacion=hora_fin,
-                    imagen=ruta_img_fin,
-                )
-                score_real_despues = float(rep_despues["score_global"])  # type: ignore[arg-type]
-                delta_sim = float(plan["mejora_esperada"])  # type: ignore[arg-type]
-                delta_real = score_real_despues - score_real_antes
+            rep_despues = motor.predecir(
+                plataforma=plat,
+                texto=texto_fin,
+                hora_publicacion=hora_fin,
+                imagen=ruta_img_fin,
+            )
+            score_real_despues = float(rep_despues["score_global"])  # type: ignore[arg-type]
+            delta_sim = float(plan["mejora_esperada"])  # type: ignore[arg-type]
+            delta_real = score_real_despues - score_real_antes
 
-                coincide = (delta_sim > 0 and delta_real > 0) or (delta_sim == 0 and delta_real >= 0)
-                resultados.append(
-                    {
-                        "id": caso["id"],
-                        "plataforma": plat,
-                        "modalidades": sorted(mods),
-                        "acciones": [a["accion"] for a in plan["acciones"]],  # type: ignore[index]
-                        "score_sim_antes": float(plan["score_inicial"]),  # type: ignore[arg-type]
-                        "score_sim_despues": float(plan["score_esperado"]),  # type: ignore[arg-type]
-                        "delta_sim": round(delta_sim, 2),
-                        "score_real_antes": round(score_real_antes, 2),
-                        "score_real_despues": round(score_real_despues, 2),
-                        "delta_real": round(delta_real, 2),
-                        "mejora_real": delta_real > 0,
-                        "coincidencia_direccional": coincide,
-                    }
-                )
-    finally:
-        pm.describir_imagen_ollama = fn_vision_original
+            coincide = (delta_sim > 0 and delta_real > 0) or (delta_sim == 0 and delta_real >= 0)
+            resultados.append(
+                {
+                    "id": caso["id"],
+                    "plataforma": plat,
+                    "modalidades": sorted(mods),
+                    "acciones": [a["accion"] for a in plan["acciones"]],  # type: ignore[index]
+                    "score_sim_antes": float(plan["score_inicial"]),  # type: ignore[arg-type]
+                    "score_sim_despues": float(plan["score_esperado"]),  # type: ignore[arg-type]
+                    "delta_sim": round(delta_sim, 2),
+                    "score_real_antes": round(score_real_antes, 2),
+                    "score_real_despues": round(score_real_despues, 2),
+                    "delta_real": round(delta_real, 2),
+                    "mejora_real": delta_real > 0,
+                    "coincidencia_direccional": coincide,
+                }
+            )
 
     n_total = len(resultados)
     tasa_mejora_real = 100.0 * sum(1 for r in resultados if r["mejora_real"]) / n_total

@@ -25,23 +25,28 @@ from src.preprocesamiento.preparador_imagenes_extremos_gpu import (
 PLATAFORMAS_IMAGEN = ("youtube", "tiktok", "instagram", "multired")
 
 
+RESPALDO_VISUAL_INSTAGRAM = ("multired", "tiktok", "youtube")
+
+
+def _archivos_modelo_disponibles(plataforma: str, ruta_base: Path) -> bool:
+    ruta_pesos = ruta_base / "imagenes"
+    archivos = (
+        ruta_base / f"quantile_imagenes_{plataforma}.joblib",
+        ruta_pesos / f"ensamble_{plataforma}_imagenes.joblib",
+        ruta_pesos / f"pca_emb_{plataforma}_imagenes.joblib",
+        ruta_pesos / f"red_pytorch_{plataforma}_imagenes.pt",
+    )
+    return all(archivo.is_file() for archivo in archivos)
+
+
 def modelos_imagen_disponibles(plataforma: str, dir_modelos: Path = DIR_OPT_GPU) -> bool:
     plat = str(plataforma).strip().lower()
     if plat not in PLATAFORMAS_IMAGEN:
         return False
     ruta_base = Path(dir_modelos)
-    ruta_pesos = ruta_base / "imagenes"
-    archivos = (
-        ruta_base / f"quantile_imagenes_{plat}.joblib",
-        ruta_pesos / f"ensamble_{plat}_imagenes.joblib",
-        ruta_pesos / f"pca_emb_{plat}_imagenes.joblib",
-        ruta_pesos / f"red_pytorch_{plat}_imagenes.pt",
-    )
-    if all(archivo.is_file() for archivo in archivos):
-        return True
     if plat == "instagram":
-        return modelos_imagen_disponibles("multired", dir_modelos=ruta_base)
-    return False
+        return any(_archivos_modelo_disponibles(respaldo, ruta_base) for respaldo in RESPALDO_VISUAL_INSTAGRAM)
+    return _archivos_modelo_disponibles(plat, ruta_base)
 
 
 def _leer_bytes_imagen(imagen: str | Path | bytes) -> bytes:
@@ -56,10 +61,9 @@ def _leer_bytes_imagen(imagen: str | Path | bytes) -> bytes:
 class EvaluadorImagenCV:
     """Gestiona la carga perezosa de la rama visual y su inferencia calibrada.
 
-    Nota operativa: el conjunto instagram_imagenes empareja imagenes y metricas por
-    _score_cal, lo que impone un techo sintetico (AUC ~0.64). Por ello, en produccion
-    las solicitudes para instagram se enrutan hacia multired_imagenes (AUC ~0.744) si
-    esta disponible, reservando instagram_imagenes para auditoria experimental.
+    El modelo sintetico instagram_imagenes (emparejado por image_grade) queda
+    retirado; las consultas de instagram se enrutan hacia multired_imagenes (o
+    respaldo real disponible) hasta entrenar el modelo SigLIP dedicado.
     """
 
     def __init__(self, dir_modelos: Path = DIR_OPT_GPU) -> None:
@@ -82,6 +86,8 @@ class EvaluadorImagenCV:
         plat = str(plataforma).strip().lower()
         if plat not in PLATAFORMAS_IMAGEN:
             raise ValueError(f"Plataforma visual no soportada: {plataforma}. Usa {PLATAFORMAS_IMAGEN}.")
+        if plat == "instagram":
+            plat = self._resolver_plataforma(plat)
         if plat in self._paquetes:
             return self._paquetes[plat]
 
@@ -121,10 +127,15 @@ class EvaluadorImagenCV:
         return paquete
 
     def _resolver_plataforma(self, plataforma: str, solo_auditoria: bool = False) -> str:
+        del solo_auditoria
         plat = str(plataforma).strip().lower()
-        if plat == "instagram" and not solo_auditoria:
-            if modelos_imagen_disponibles("multired", dir_modelos=self.dir_modelos):
-                return "multired"
+        if plat == "instagram":
+            for respaldo in RESPALDO_VISUAL_INSTAGRAM:
+                if _archivos_modelo_disponibles(respaldo, self.dir_modelos):
+                    return respaldo
+            raise FileNotFoundError(
+                "No hay modelo visual real disponible (multired, tiktok o youtube) para enrutar instagram."
+            )
         return plat
 
     def predecir(

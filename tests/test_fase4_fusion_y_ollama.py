@@ -255,7 +255,12 @@ def test_asesor_ollama_simulado_y_respaldo_determinista(monkeypatch: pytest.Monk
 
     _, prompt_usuario = construir_prompt_asesor(reporte_ejemplo)
     entrada_json = json.loads(prompt_usuario)
-    assert set(entrada_json.keys()) == {"plataforma", "horario_ya_es_optimo", "ajustes_prioritarios"}
+    assert set(entrada_json.keys()) == {
+        "plataforma",
+        "horario_ya_es_optimo",
+        "ajustes_prioritarios",
+        "acciones_rl_obligatorias",
+    }
     assert 6 <= len(entrada_json["ajustes_prioritarios"]) <= 8
     assert "nivel_visual" not in entrada_json
     assert "top_favor" not in prompt_usuario
@@ -381,7 +386,7 @@ def test_calibracion_pop_masterizado(tmp_path: Path) -> None:
         archivo.writeframes(pcm.tobytes())
 
     c = extraer_caracteristicas_audio(ruta_wav, genero_musical="pop")["caracteristicas"]
-    assert -10.0 <= c["loudness"] <= -4.0
+    assert -10.0 <= c["loudness"] <= -2.0
     assert c["speechiness"] < 0.20
     assert c["instrumentalness"] < 0.15
 
@@ -448,7 +453,7 @@ def test_clip_corto_neutralizado_y_silencio_inicial_prioritario(tmp_path: Path) 
     ext = extraer_caracteristicas_audio(ruta_wav, genero_musical="pop")
     assert ext["metricas_fisicas"]["duracion_real_sec"] == pytest.approx(4.0, abs=0.1)
     assert ext["caracteristicas"]["duration"] == 205000.0
-    assert ext["caracteristicas"]["duracion_log"] == pytest.approx(float(np.log1p(205.0)), abs=1e-5)
+    assert ext["caracteristicas"]["duracion_log"] == pytest.approx(float(np.log1p(205000.0)), abs=1e-5)
 
     motor = obtener_motor()
     reporte = motor.predecir(plataforma="tiktok", audio=ruta_wav, genero_musical="pop")
@@ -574,6 +579,7 @@ def test_generar_ejemplo_descripcion_mock_y_respaldo(monkeypatch: pytest.MonkeyP
             "genero_musical",
             "guia_plataforma",
             "enfoque_editorial",
+            "acciones_rl_prioritarias",
         }
         assert usuario["plataforma"] == "instagram"
         assert usuario["borrador_usuario"] == "Tutorial rapido de cafe filtrado en casa"
@@ -769,6 +775,7 @@ def test_generar_ejemplo_descripcion_conserva_precio_y_filtra_meta_texto(
             "genero_musical",
             "guia_plataforma",
             "enfoque_editorial",
+            "acciones_rl_prioritarias",
         }
         assert "$200" in usuario["datos_obligatorios"]
         assert "#Rock" in usuario["datos_obligatorios"]

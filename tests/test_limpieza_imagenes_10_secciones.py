@@ -4,6 +4,7 @@ import json
 import joblib
 import numpy as np
 import pandas as pd
+import pytest
 
 from config import settings
 from src.preprocesamiento.limpieza_imagenes_10_secciones import (
@@ -24,6 +25,15 @@ CSVS_BALANCEADOS = [
     for tipo in ("balanceado_clasificacion", "balanceado_regresion")
 ]
 CSVS_ESPERADOS = CSVS_LIMPIOS + CSVS_BALANCEADOS
+FALTAN_CSVS_IMAGENES = any(
+    not (settings.DATOS_PROCESADOS_DIR / nombre).is_file()
+    for nombre in CSVS_ESPERADOS
+)
+
+pytestmark = pytest.mark.skipif(
+    FALTAN_CSVS_IMAGENES,
+    reason="Los CSVs procesados de imagenes no existen en disco; se omiten los tests de limpieza.",
+)
 
 RUTAS_ESCALADORES = (
     settings.RUTA_ESCALADOR_IMAGENES_TIKTOK,

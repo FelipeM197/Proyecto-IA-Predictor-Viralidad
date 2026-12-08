@@ -13,7 +13,6 @@ import pandas as pd
 import torch
 
 from config import settings
-from src.inferencia.asesor_ollama import describir_imagen_ollama
 from src.inferencia.coherencia_multimodal import (
     _abrir_imagen_pil,
     _energia_sentimiento_texto,
@@ -748,6 +747,7 @@ class MotorInferenciaMultimodal:
         plataforma: str,
         texto: str,
         hora_publicacion: int,
+        es_video: bool = False,
     ) -> tuple[float, dict[str, float]]:
         paquete = self._cargar_rama_texto(plataforma)
         texto_limpio = str(texto).strip()
@@ -762,7 +762,7 @@ class MotorInferenciaMultimodal:
 
         cols_x: list[str] = paquete["cols_x"]  # type: ignore[assignment]
         if plataforma == "instagram":
-            fila_cruda["post_type_video"] = 1.0
+            fila_cruda["post_type_video"] = 1.0 if es_video else 0.0
             for col in cols_x:
                 if col.startswith("cat_desc_"):
                     fila_cruda[col] = 1.0 if col == "cat_desc_otros" else 0.0
@@ -803,10 +803,12 @@ class MotorInferenciaMultimodal:
         p_imagen: float | None = None,
         auc_imagen: float = 0.75,
         imagen: str | Path | bytes | None = None,
+        es_video: bool = False,
         modelo_ollama: str | None = None,
         host_ollama: str | None = None,
     ) -> dict[str, object]:
         """Ejecuta inferencia multimodal en Fusion Tardia y devuelve explicabilidad accionable."""
+        del modelo_ollama, host_ollama
         plat = str(plataforma).strip().lower()
         if plat not in PLATAFORMAS_SOPORTADAS:
             raise ValueError(f"Plataforma no soportada: {plataforma}. Usa {PLATAFORMAS_SOPORTADAS}.")
@@ -850,6 +852,7 @@ class MotorInferenciaMultimodal:
                 plataforma=plat,
                 texto=texto_valido,
                 hora_publicacion=hora_publicacion,
+                es_video=es_video,
             )
             modalidades_fusion["texto"] = (prob_texto, self._obtener_auc(ds_texto))
             valores_explicabilidad.append(("texto", ds_texto, crudo_texto))
@@ -886,20 +889,6 @@ class MotorInferenciaMultimodal:
 
         coherencia_multimodal: dict[str, object] | None = None
         if len(modalidades_fusion) >= 2:
-            descripcion_imagen = ""
-            if imagen is not None:
-                bytes_img: bytes | None = None
-                if isinstance(imagen, (bytes, bytearray)):
-                    bytes_img = bytes(imagen)
-                elif isinstance(imagen, (str, Path)) and Path(imagen).is_file():
-                    bytes_img = Path(imagen).read_bytes()
-                if bytes_img:
-                    descripcion_imagen = describir_imagen_ollama(
-                        bytes_img,
-                        modelo_principal=modelo_ollama,
-                        host=host_ollama,
-                    )
-
             coherencia_multimodal = obtener_evaluador_coherencia().evaluar_coherencia(
                 imagen=imagen,
                 texto=texto_valido,
@@ -907,7 +896,7 @@ class MotorInferenciaMultimodal:
                 metricas_imagen=crudo_img,
                 metricas_texto=crudo_texto,
                 genero_musical=genero_efectivo,
-                descripcion_imagen=descripcion_imagen or None,
+                descripcion_imagen=None,
             )
             if coherencia_multimodal.get("alerta_coherencia"):
                 coh_global = float(coherencia_multimodal["coherencia_global"])  # type: ignore[arg-type]
@@ -1180,6 +1169,7 @@ class MotorInferenciaMultimodal:
             nombre_archivo_audio="audio_video.wav" if audio_video is not None else None,
             p_imagen=p_img_respaldo,
             imagen=portada_elegida,  # type: ignore[arg-type]
+            es_video=True,
             modelo_ollama=modelo_ollama,
             host_ollama=host_ollama,
         )
@@ -1477,6 +1467,29 @@ def _cargar_indice_canciones_virales() -> pd.DataFrame:
     global _INDICE_CANCIONES_VIRALES
     if _INDICE_CANCIONES_VIRALES is not None:
         return _INDICE_CANCIONES_VIRALES
+
+    columnas = ["cancion", "artista", "bpm", "genero", "popularidad"]
+    ruta_catalogo = getattr(
+        settings,
+        "RUTA_CATALOGO_PISTAS_VIRALES",
+        settings.MODELOS_DIR / "catalogo_pistas_virales.json",
+    )
+    if Path(ruta_catalogo).is_file():
+        try:
+            contenido = json.loads(Path(ruta_catalogo).read_text(encoding="utf-8"))
+            pistas = contenido.get("pistas", []) if isinstance(contenido, dict) else contenido
+            if isinstance(pistas, list) and pistas:
+                df_cat = pd.DataFrame(pistas)
+                for col in columnas:
+                    if col not in df_cat.columns:
+                        df_cat[col] = "" if col in {"cancion", "artista", "genero"} else 0.0
+                df_cat = df_cat[columnas].copy()
+                df_cat["bpm"] = df_cat["bpm"].astype(float)
+                df_cat["popularidad"] = df_cat["popularidad"].astype(float)
+                _INDICE_CANCIONES_VIRALES = df_cat.reset_index(drop=True)
+                return _INDICE_CANCIONES_VIRALES
+        except (OSError, ValueError, TypeError):
+            pass
 
     marcos: list[pd.DataFrame] = []
     ruta_spotify = settings.DATOS_CRUDOS_DIR / "audio" / "spotify_tracks_hf.csv"

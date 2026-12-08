@@ -4,7 +4,6 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from app.servicios.orquestador_inferencia import MotorInferencia
 from config import settings
 from src.modelos.explicabilidad_shap import explicar_prediccion_individual
 from src.preprocesamiento import (
@@ -182,8 +181,3 @@ def test_artefactos_y_motor_inferencia():
         assert {"p25", "p50", "p75", "media"}.issubset(stats.keys())
         assert all(np.isfinite(stats[k]) for k in ("p25", "p50", "p75", "media"))
         assert stats["p25"] <= stats["p50"] <= stats["p75"]
-
-    motor = MotorInferencia()
-    assert motor.modo_demo is False
-    assert motor.umbrales_oficiales is True
-    assert motor.explicar is not None

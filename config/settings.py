@@ -1,3 +1,4 @@
+from datetime import timedelta, timezone
 import os
 from pathlib import Path
 
@@ -46,6 +47,15 @@ RUTA_MODELO_MLP = MODELOS_DIR / "modelo_mlp_final.joblib"
 RUTA_MODELO_XGBOOST = MODELOS_DIR / "modelo_xgboost_final.joblib"
 RUTA_REPORTE_MODELOS = MODELOS_DIR / "reporte_comparativo_modelos.json"
 RUTA_UMBRALES_VIRALES = MODELOS_DIR / "umbrales_virales.json"
+RUTA_CATALOGO_PISTAS_VIRALES = MODELOS_DIR / "catalogo_pistas_virales.json"
+
+PERFILES_EJECUCION_VALIDOS = ("full", "light")
+_perfil_env = os.getenv("PERFIL_EJECUCION", "full").strip().lower()
+PERFIL_EJECUCION = _perfil_env if _perfil_env in PERFILES_EJECUCION_VALIDOS else "full"
+
+HUSO_HORARIO_OFFSET_HORAS = int(os.getenv("HUSO_HORARIO_OFFSET_HORAS", "-5"))
+HUSO_HORARIO_LOCAL = timezone(timedelta(hours=HUSO_HORARIO_OFFSET_HORAS))
+NOMBRE_HUSO_HORARIO = os.getenv("NOMBRE_HUSO_HORARIO", "UTC-5")
 
 SAMPLE_RATE = int(os.getenv("SAMPLE_RATE", "22050"))
 MAX_AUDIO_DURATION_SEC = float(os.getenv("MAX_AUDIO_DURATION_SEC", "30.0"))
@@ -136,6 +146,10 @@ OLLAMA_TEMPERATURA = float(os.getenv("OLLAMA_TEMPERATURA", "0.2"))
 OLLAMA_MAX_TOKENS = int(os.getenv("OLLAMA_MAX_TOKENS", "400"))
 OLLAMA_TIMEOUT_SEC = float(os.getenv("OLLAMA_TIMEOUT_SEC", "60"))
 OLLAMA_TIMEOUT_PING_SEC = float(os.getenv("OLLAMA_TIMEOUT_PING_SEC", "3"))
+OLLAMA_TIMEOUT_VISION_SEC = float(os.getenv("OLLAMA_TIMEOUT_VISION_SEC", "45"))
+OLLAMA_TIMEOUT_CHAT_SEC = float(os.getenv("OLLAMA_TIMEOUT_CHAT_SEC", "90"))
+TIMEOUT_FFMPEG_SEC = float(os.getenv("TIMEOUT_FFMPEG_SEC", "30"))
+TIMEOUT_YTDLP_SEC = float(os.getenv("TIMEOUT_YTDLP_SEC", "45"))
 
 # Interfaz Streamlit (Fase 8)
 FORMATOS_AUDIO_UI = ["mp3", "wav", "ogg", "flac", "m4a"]
