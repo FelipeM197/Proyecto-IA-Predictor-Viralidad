@@ -1,0 +1,734 @@
+{
+  "version": "1.0",
+  "idioma_objetivo": "es",
+  "categorias": [
+    "tech_ia_educacion",
+    "fotografia_paisajes_viajes",
+    "general"
+  ],
+  "plataformas": [
+    "youtube",
+    "tiktok",
+    "instagram"
+  ],
+  "limites_defecto": {
+    "piloto": {
+      "max_creadores_por_plataforma": 2,
+      "max_publicaciones_por_creador": 5
+    },
+    "completo": {
+      "max_creadores_por_plataforma": 6,
+      "max_publicaciones_por_creador": 30
+    }
+  },
+  "lotes": {
+    "lote_integrante_1": {
+      "integrante": 1,
+      "descripcion": "Cuentas base en espanol de programacion, fotografia de naturaleza y divulgacion general.",
+      "youtube": [
+        {
+          "identificador": "@midudev",
+          "nombre": "midudev",
+          "categoria": "tech_ia_educacion",
+          "pais": "ES"
+        },
+        {
+          "identificador": "@DotCSV",
+          "nombre": "DotCSV",
+          "categoria": "tech_ia_educacion",
+          "pais": "ES"
+        },
+        {
+          "identificador": "@Alanxelmundo",
+          "nombre": "Alan x el mundo",
+          "categoria": "fotografia_paisajes_viajes",
+          "pais": "MX"
+        },
+        {
+          "identificador": "@LethalCrysis",
+          "nombre": "Lethal Crysis",
+          "categoria": "fotografia_paisajes_viajes",
+          "pais": "ES"
+        },
+        {
+          "identificador": "@QuantumFracture",
+          "nombre": "QuantumFracture",
+          "categoria": "general",
+          "pais": "ES"
+        },
+        {
+          "identificador": "@jaimealtozano",
+          "nombre": "Jaime Altozano",
+          "categoria": "general",
+          "pais": "ES"
+        }
+      ],
+      "tiktok": [
+        {
+          "identificador": "@midudev",
+          "nombre": "midudev",
+          "categoria": "tech_ia_educacion",
+          "url": "https://www.tiktok.com/@midudev"
+        },
+        {
+          "identificador": "@mouredev",
+          "nombre": "MoureDev",
+          "categoria": "tech_ia_educacion",
+          "url": "https://www.tiktok.com/@mouredev"
+        },
+        {
+          "identificador": "@alanxelmundo",
+          "nombre": "Alan x el mundo",
+          "categoria": "fotografia_paisajes_viajes",
+          "url": "https://www.tiktok.com/@alanxelmundo"
+        },
+        {
+          "identificador": "@sinpostal",
+          "nombre": "Sin Postal",
+          "categoria": "fotografia_paisajes_viajes",
+          "url": "https://www.tiktok.com/@sinpostal"
+        },
+        {
+          "identificador": "@quantumfracture",
+          "nombre": "QuantumFracture",
+          "categoria": "general",
+          "url": "https://www.tiktok.com/@quantumfracture"
+        },
+        {
+          "identificador": "@ter.cosas",
+          "nombre": "Ter",
+          "categoria": "general",
+          "url": "https://www.tiktok.com/@ter.cosas"
+        }
+      ],
+      "instagram": [
+        {
+          "identificador": "midu.dev",
+          "nombre": "midudev",
+          "categoria": "tech_ia_educacion",
+          "url": "https://www.instagram.com/midu.dev/"
+        },
+        {
+          "identificador": "dotcsv",
+          "nombre": "Carlos Santana",
+          "categoria": "tech_ia_educacion",
+          "url": "https://www.instagram.com/dotcsv/"
+        },
+        {
+          "identificador": "alanxelmundo",
+          "nombre": "Alan Estrada",
+          "categoria": "fotografia_paisajes_viajes",
+          "url": "https://www.instagram.com/alanxelmundo/"
+        },
+        {
+          "identificador": "jordikoalitic",
+          "nombre": "Jordi Koalitic",
+          "categoria": "fotografia_paisajes_viajes",
+          "url": "https://www.instagram.com/jordikoalitic/"
+        },
+        {
+          "identificador": "quantumfracture",
+          "nombre": "QuantumFracture",
+          "categoria": "general",
+          "url": "https://www.instagram.com/quantumfracture/"
+        },
+        {
+          "identificador": "jaimealtozano",
+          "nombre": "Jaime Altozano",
+          "categoria": "general",
+          "url": "https://www.instagram.com/jaimealtozano/"
+        }
+      ]
+    },
+    "lote_integrante_2": {
+      "integrante": 2,
+      "descripcion": "Creadores de Python, fotografia creativa y entretenimiento en espanol.",
+      "youtube": [
+        {
+          "identificador": "@mouredev",
+          "nombre": "MoureDev by Brais Moure",
+          "categoria": "tech_ia_educacion",
+          "pais": "ES"
+        },
+        {
+          "identificador": "@PeladoNerd",
+          "nombre": "Pelado Nerd",
+          "categoria": "tech_ia_educacion",
+          "pais": "AR"
+        },
+        {
+          "identificador": "@LuisitoComunica",
+          "nombre": "Luisito Comunica",
+          "categoria": "fotografia_paisajes_viajes",
+          "pais": "MX"
+        },
+        {
+          "identificador": "@RubenGuo",
+          "nombre": "Ruben Guo",
+          "categoria": "fotografia_paisajes_viajes",
+          "pais": "ES"
+        },
+        {
+          "identificador": "@CdeCiencia",
+          "nombre": "CdeCiencia",
+          "categoria": "general",
+          "pais": "ES"
+        },
+        {
+          "identificador": "@DateunVlog",
+          "nombre": "Date un Vlog",
+          "categoria": "general",
+          "pais": "ES"
+        }
+      ],
+      "tiktok": [
+        {
+          "identificador": "@soydalto",
+          "nombre": "Soy Dalto",
+          "categoria": "tech_ia_educacion",
+          "url": "https://www.tiktok.com/@soydalto"
+        },
+        {
+          "identificador": "@carlosazaustre",
+          "nombre": "Carlos Azaustre",
+          "categoria": "tech_ia_educacion",
+          "url": "https://www.tiktok.com/@carlosazaustre"
+        },
+        {
+          "identificador": "@luisitocomunica",
+          "nombre": "Luisito Comunica",
+          "categoria": "fotografia_paisajes_viajes",
+          "url": "https://www.tiktok.com/@luisitocomunica"
+        },
+        {
+          "identificador": "@rubenguo",
+          "nombre": "Ruben Guo",
+          "categoria": "fotografia_paisajes_viajes",
+          "url": "https://www.tiktok.com/@rubenguo"
+        },
+        {
+          "identificador": "@javiersantaolalla",
+          "nombre": "Javier Santaolalla",
+          "categoria": "general",
+          "url": "https://www.tiktok.com/@javiersantaolalla"
+        },
+        {
+          "identificador": "@elrobotdeplaton",
+          "nombre": "El Robot de Platon",
+          "categoria": "general",
+          "url": "https://www.tiktok.com/@elrobotdeplaton"
+        }
+      ],
+      "instagram": [
+        {
+          "identificador": "mouredev",
+          "nombre": "Brais Moure",
+          "categoria": "tech_ia_educacion",
+          "url": "https://www.instagram.com/mouredev/"
+        },
+        {
+          "identificador": "soydalto",
+          "nombre": "Lucas Dalto",
+          "categoria": "tech_ia_educacion",
+          "url": "https://www.instagram.com/soydalto/"
+        },
+        {
+          "identificador": "luisitocomunica",
+          "nombre": "Luisito Comunica",
+          "categoria": "fotografia_paisajes_viajes",
+          "url": "https://www.instagram.com/luisitocomunica/"
+        },
+        {
+          "identificador": "rubenguo",
+          "nombre": "Ruben Guo",
+          "categoria": "fotografia_paisajes_viajes",
+          "url": "https://www.instagram.com/rubenguo/"
+        },
+        {
+          "identificador": "jasantaolalla",
+          "nombre": "Javier Santaolalla",
+          "categoria": "general",
+          "url": "https://www.instagram.com/jasantaolalla/"
+        },
+        {
+          "identificador": "elrobotdeplaton",
+          "nombre": "Aldo Bartra",
+          "categoria": "general",
+          "url": "https://www.instagram.com/elrobotdeplaton/"
+        }
+      ]
+    },
+    "lote_integrante_3": {
+      "integrante": 3,
+      "descripcion": "Creadores de desarrollo web, drones de paisajes y cultura digital.",
+      "youtube": [
+        {
+          "identificador": "@soydalto",
+          "nombre": "Soy Dalto",
+          "categoria": "tech_ia_educacion",
+          "pais": "AR"
+        },
+        {
+          "identificador": "@HolaMundoDev",
+          "nombre": "HolaMundo",
+          "categoria": "tech_ia_educacion",
+          "pais": "CL"
+        },
+        {
+          "identificador": "@KikeArnaiz",
+          "nombre": "Kike Arnaiz",
+          "categoria": "fotografia_paisajes_viajes",
+          "pais": "ES"
+        },
+        {
+          "identificador": "@AnderAlen",
+          "nombre": "Ander Alen",
+          "categoria": "fotografia_paisajes_viajes",
+          "pais": "ES"
+        },
+        {
+          "identificador": "@LaHiperactina",
+          "nombre": "La Hiperactina",
+          "categoria": "general",
+          "pais": "ES"
+        },
+        {
+          "identificador": "@ElRobotdePlaton",
+          "nombre": "El Robot de Platon",
+          "categoria": "general",
+          "pais": "PE"
+        }
+      ],
+      "tiktok": [
+        {
+          "identificador": "@holamundodev",
+          "nombre": "HolaMundo",
+          "categoria": "tech_ia_educacion",
+          "url": "https://www.tiktok.com/@holamundodev"
+        },
+        {
+          "identificador": "@fazttech",
+          "nombre": "Fazt",
+          "categoria": "tech_ia_educacion",
+          "url": "https://www.tiktok.com/@fazttech"
+        },
+        {
+          "identificador": "@kikearnaiz",
+          "nombre": "Kike Arnaiz",
+          "categoria": "fotografia_paisajes_viajes",
+          "url": "https://www.tiktok.com/@kikearnaiz"
+        },
+        {
+          "identificador": "@claudiofranco",
+          "nombre": "Claudio Franco",
+          "categoria": "fotografia_paisajes_viajes",
+          "url": "https://www.tiktok.com/@claudiofranco"
+        },
+        {
+          "identificador": "@lahiperactina",
+          "nombre": "La Hiperactina",
+          "categoria": "general",
+          "url": "https://www.tiktok.com/@lahiperactina"
+        },
+        {
+          "identificador": "@unmardeciencia",
+          "nombre": "Un Mar de Ciencia",
+          "categoria": "general",
+          "url": "https://www.tiktok.com/@unmardeciencia"
+        }
+      ],
+      "instagram": [
+        {
+          "identificador": "nicolas.schurmann",
+          "nombre": "Nicolas Schurmann",
+          "categoria": "tech_ia_educacion",
+          "url": "https://www.instagram.com/nicolas.schurmann/"
+        },
+        {
+          "identificador": "fazttech",
+          "nombre": "Fazt",
+          "categoria": "tech_ia_educacion",
+          "url": "https://www.instagram.com/fazttech/"
+        },
+        {
+          "identificador": "kikearnaiz",
+          "nombre": "Kike Arnaiz",
+          "categoria": "fotografia_paisajes_viajes",
+          "url": "https://www.instagram.com/kikearnaiz/"
+        },
+        {
+          "identificador": "juancarlos.photo",
+          "nombre": "Juan Carlos Photo",
+          "categoria": "fotografia_paisajes_viajes",
+          "url": "https://www.instagram.com/juancarlos.photo/"
+        },
+        {
+          "identificador": "lahiperactina",
+          "nombre": "Sandra Ortonobes",
+          "categoria": "general",
+          "url": "https://www.instagram.com/lahiperactina/"
+        },
+        {
+          "identificador": "paulsalud",
+          "nombre": "Paul Salud",
+          "categoria": "general",
+          "url": "https://www.instagram.com/paulsalud/"
+        }
+      ]
+    },
+    "lote_integrante_4": {
+      "integrante": 4,
+      "descripcion": "Creadores de ciencia de datos, expediciones andinas y musica/cultura.",
+      "youtube": [
+        {
+          "identificador": "@fazttech",
+          "nombre": "Fazt",
+          "categoria": "tech_ia_educacion",
+          "pais": "PE"
+        },
+        {
+          "identificador": "@RingaTech",
+          "nombre": "Ringa Tech",
+          "categoria": "tech_ia_educacion",
+          "pais": "MX"
+        },
+        {
+          "identificador": "@SinPostal",
+          "nombre": "Sin Postal",
+          "categoria": "fotografia_paisajes_viajes",
+          "pais": "CO"
+        },
+        {
+          "identificador": "@AntonioGarciadeCastro",
+          "nombre": "Antonio Garcia",
+          "categoria": "fotografia_paisajes_viajes",
+          "pais": "ES"
+        },
+        {
+          "identificador": "@Alvinsch",
+          "nombre": "Alvinsch",
+          "categoria": "general",
+          "pais": "CO"
+        },
+        {
+          "identificador": "@Ter",
+          "nombre": "Ter",
+          "categoria": "general",
+          "pais": "ES"
+        }
+      ],
+      "tiktok": [
+        {
+          "identificador": "@ringatech",
+          "nombre": "Ringa Tech",
+          "categoria": "tech_ia_educacion",
+          "url": "https://www.tiktok.com/@ringatech"
+        },
+        {
+          "identificador": "@codigofacilito",
+          "nombre": "Codigo Facilito",
+          "categoria": "tech_ia_educacion",
+          "url": "https://www.tiktok.com/@codigofacilito"
+        },
+        {
+          "identificador": "@gabrielherrera",
+          "nombre": "Gabriel Herrera",
+          "categoria": "fotografia_paisajes_viajes",
+          "url": "https://www.tiktok.com/@gabrielherrera"
+        },
+        {
+          "identificador": "@viajaconpedro",
+          "nombre": "Viaja con Pedro",
+          "categoria": "fotografia_paisajes_viajes",
+          "url": "https://www.tiktok.com/@viajaconpedro"
+        },
+        {
+          "identificador": "@alvinsch",
+          "nombre": "Alvinsch",
+          "categoria": "general",
+          "url": "https://www.tiktok.com/@alvinsch"
+        },
+        {
+          "identificador": "@lauragiron",
+          "nombre": "Laura Giron",
+          "categoria": "general",
+          "url": "https://www.tiktok.com/@lauragiron"
+        }
+      ],
+      "instagram": [
+        {
+          "identificador": "ringatech",
+          "nombre": "Rodrigo Montemayor",
+          "categoria": "tech_ia_educacion",
+          "url": "https://www.instagram.com/ringatech/"
+        },
+        {
+          "identificador": "codigofacilito",
+          "nombre": "Codigo Facilito",
+          "categoria": "tech_ia_educacion",
+          "url": "https://www.instagram.com/codigofacilito/"
+        },
+        {
+          "identificador": "gabrielherreratravel",
+          "nombre": "Gabriel Herrera",
+          "categoria": "fotografia_paisajes_viajes",
+          "url": "https://www.instagram.com/gabrielherreratravel/"
+        },
+        {
+          "identificador": "santiago_photographer",
+          "nombre": "Santiago Fotografia",
+          "categoria": "fotografia_paisajes_viajes",
+          "url": "https://www.instagram.com/santiago_photographer/"
+        },
+        {
+          "identificador": "alvinsch",
+          "nombre": "Alvin Schutmaat",
+          "categoria": "general",
+          "url": "https://www.instagram.com/alvinsch/"
+        },
+        {
+          "identificador": "ter_cosas",
+          "nombre": "Ter",
+          "categoria": "general",
+          "url": "https://www.instagram.com/ter_cosas/"
+        }
+      ]
+    },
+    "lote_integrante_5": {
+      "integrante": 5,
+      "descripcion": "Creadores de educacion STEM, fotografia callejera e historia.",
+      "youtube": [
+        {
+          "identificador": "@codigofacilito",
+          "nombre": "Codigo Facilito",
+          "categoria": "tech_ia_educacion",
+          "pais": "MX"
+        },
+        {
+          "identificador": "@NateGentile7",
+          "nombre": "Nate Gentile",
+          "categoria": "tech_ia_educacion",
+          "pais": "ES"
+        },
+        {
+          "identificador": "@PlanetaJuan",
+          "nombre": "PlanetaJuan",
+          "categoria": "fotografia_paisajes_viajes",
+          "pais": "CO"
+        },
+        {
+          "identificador": "@MisiasPeroViajeras",
+          "nombre": "Misias Pero Viajeras",
+          "categoria": "fotografia_paisajes_viajes",
+          "pais": "PE"
+        },
+        {
+          "identificador": "@Julioprofe",
+          "nombre": "Julioprofe",
+          "categoria": "general",
+          "pais": "CO"
+        },
+        {
+          "identificador": "@PeroesoEsOtraHistoria",
+          "nombre": "Pero eso es otra Historia",
+          "categoria": "general",
+          "pais": "ES"
+        }
+      ],
+      "tiktok": [
+        {
+          "identificador": "@nategentile7",
+          "nombre": "Nate Gentile",
+          "categoria": "tech_ia_educacion",
+          "url": "https://www.tiktok.com/@nategentile7"
+        },
+        {
+          "identificador": "@programacionats",
+          "nombre": "Programacion ATS",
+          "categoria": "tech_ia_educacion",
+          "url": "https://www.tiktok.com/@programacionats"
+        },
+        {
+          "identificador": "@planetajuan",
+          "nombre": "PlanetaJuan",
+          "categoria": "fotografia_paisajes_viajes",
+          "url": "https://www.tiktok.com/@planetajuan"
+        },
+        {
+          "identificador": "@misiasperoviajeras",
+          "nombre": "Misias Pero Viajeras",
+          "categoria": "fotografia_paisajes_viajes",
+          "url": "https://www.tiktok.com/@misiasperoviajeras"
+        },
+        {
+          "identificador": "@julioprofenet",
+          "nombre": "Julioprofe",
+          "categoria": "general",
+          "url": "https://www.tiktok.com/@julioprofenet"
+        },
+        {
+          "identificador": "@academiaplay",
+          "nombre": "Academia Play",
+          "categoria": "general",
+          "url": "https://www.tiktok.com/@academiaplay"
+        }
+      ],
+      "instagram": [
+        {
+          "identificador": "nategentile",
+          "nombre": "Nate Gentile",
+          "categoria": "tech_ia_educacion",
+          "url": "https://www.instagram.com/nategentile/"
+        },
+        {
+          "identificador": "carlosazaustre",
+          "nombre": "Carlos Azaustre",
+          "categoria": "tech_ia_educacion",
+          "url": "https://www.instagram.com/carlosazaustre/"
+        },
+        {
+          "identificador": "planetajuan",
+          "nombre": "PlanetaJuan",
+          "categoria": "fotografia_paisajes_viajes",
+          "url": "https://www.instagram.com/planetajuan/"
+        },
+        {
+          "identificador": "misiasperoviajeras",
+          "nombre": "Misias Pero Viajeras",
+          "categoria": "fotografia_paisajes_viajes",
+          "url": "https://www.instagram.com/misiasperoviajeras/"
+        },
+        {
+          "identificador": "julioprofenet",
+          "nombre": "Julio Rios",
+          "categoria": "general",
+          "url": "https://www.instagram.com/julioprofenet/"
+        },
+        {
+          "identificador": "academiaplay",
+          "nombre": "Academia Play",
+          "categoria": "general",
+          "url": "https://www.instagram.com/academiaplay/"
+        }
+      ]
+    },
+    "lote_integrante_6": {
+      "integrante": 6,
+      "descripcion": "Creadores de algoritmos, fotografia de retrato/paisaje y tecnologia diaria.",
+      "youtube": [
+        {
+          "identificador": "@carlosazaustre",
+          "nombre": "Carlos Azaustre",
+          "categoria": "tech_ia_educacion",
+          "pais": "ES"
+        },
+        {
+          "identificador": "@PildorasInformaticas",
+          "nombre": "Pildoras Informaticas",
+          "categoria": "tech_ia_educacion",
+          "pais": "ES"
+        },
+        {
+          "identificador": "@ClaudioFranco",
+          "nombre": "Claudio Franco",
+          "categoria": "fotografia_paisajes_viajes",
+          "pais": "MX"
+        },
+        {
+          "identificador": "@GabrielHerrera",
+          "nombre": "Gabriel Herrera",
+          "categoria": "fotografia_paisajes_viajes",
+          "pais": "VE"
+        },
+        {
+          "identificador": "@SupraPixel",
+          "nombre": "SupraPixel",
+          "categoria": "general",
+          "pais": "AR"
+        },
+        {
+          "identificador": "@TopesdeGama",
+          "nombre": "Topes de Gama",
+          "categoria": "general",
+          "pais": "ES"
+        }
+      ],
+      "tiktok": [
+        {
+          "identificador": "@pildorasinformaticas",
+          "nombre": "Pildoras Informaticas",
+          "categoria": "tech_ia_educacion",
+          "url": "https://www.tiktok.com/@pildorasinformaticas"
+        },
+        {
+          "identificador": "@peladonerd",
+          "nombre": "Pelado Nerd",
+          "categoria": "tech_ia_educacion",
+          "url": "https://www.tiktok.com/@peladonerd"
+        },
+        {
+          "identificador": "@jordikoalitic",
+          "nombre": "Jordi Koalitic",
+          "categoria": "fotografia_paisajes_viajes",
+          "url": "https://www.tiktok.com/@jordikoalitic"
+        },
+        {
+          "identificador": "@lethalcrysis",
+          "nombre": "Lethal Crysis",
+          "categoria": "fotografia_paisajes_viajes",
+          "url": "https://www.tiktok.com/@lethalcrysis"
+        },
+        {
+          "identificador": "@suprapixel",
+          "nombre": "SupraPixel",
+          "categoria": "general",
+          "url": "https://www.tiktok.com/@suprapixel"
+        },
+        {
+          "identificador": "@topesdegama",
+          "nombre": "Topes de Gama",
+          "categoria": "general",
+          "url": "https://www.tiktok.com/@topesdegama"
+        }
+      ],
+      "instagram": [
+        {
+          "identificador": "peladonerd",
+          "nombre": "Pablo Fredrikson",
+          "categoria": "tech_ia_educacion",
+          "url": "https://www.instagram.com/peladonerd/"
+        },
+        {
+          "identificador": "pildorasinformaticas",
+          "nombre": "Pildoras Informaticas",
+          "categoria": "tech_ia_educacion",
+          "url": "https://www.instagram.com/pildorasinformaticas/"
+        },
+        {
+          "identificador": "lethalcrysis",
+          "nombre": "Ruben Diez",
+          "categoria": "fotografia_paisajes_viajes",
+          "url": "https://www.instagram.com/lethalcrysis/"
+        },
+        {
+          "identificador": "sinpostal",
+          "nombre": "Sin Postal",
+          "categoria": "fotografia_paisajes_viajes",
+          "url": "https://www.instagram.com/sinpostal/"
+        },
+        {
+          "identificador": "suprapixel",
+          "nombre": "Nicolas Fischman",
+          "categoria": "general",
+          "url": "https://www.instagram.com/suprapixel/"
+        },
+        {
+          "identificador": "topesdegama",
+          "nombre": "Topes de Gama",
+          "categoria": "general",
+          "url": "https://www.instagram.com/topesdegama/"
+        }
+      ]
+    }
+  }
+}
