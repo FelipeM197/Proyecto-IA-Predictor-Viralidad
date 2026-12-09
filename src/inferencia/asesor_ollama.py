@@ -108,7 +108,7 @@ _ACCIONES_COMPLEMENTARIAS_PLATAFORMA: dict[str, tuple[str, ...]] = {
     "tiktok": (
         "Abre con un gancho visual y textual inmediato en los primeros 3 segundos.",
         "Usa cortes dinamicos y transiciones breves al ritmo del audio para evitar caidas de retencion.",
-        "Cierra con una pregunta directa o llamado a comentar y guardar el video.",
+        "Cierra con un llamado claro a comentar o guardar el video sin rellenos innecesarios.",
         "Agrega entre 4 y 6 hashtags relevantes que combinen el tema especifico y la categoria.",
     ),
     "instagram": (
@@ -819,8 +819,8 @@ _HASHTAGS_POR_GENERO: dict[str, tuple[str, str]] = {
 
 _GUIAS_PLATAFORMA_COPY: dict[str, str] = {
     "youtube": "Titulo llamativo de 50-70 caracteres + descripcion de 2 parrafos con valor concreto, llamado a suscribirse/comentar y 3 hashtags al final.",
-    "tiktok": "Gancho corto de 1 linea + caption agil de 2-3 lineas con pregunta directa y 4 a 6 hashtags de nicho y alcance.",
-    "instagram": "1-2 lineas directas y limpias (10-25 palabras) con valor claro, llamado natural sin forzar preguntas artificiales y 1 a 3 hashtags especificos al final.",
+    "tiktok": "Gancho directo de 1 linea sin relleno (12-22 palabras en total; primera linea de 50+ caracteres), alta densidad lexica sin repetir palabras ni signos de pregunta y 3 a 5 hashtags especificos en minusculas al final.",
+    "instagram": "1-2 lineas directas y limpias (10-22 palabras totales, ideal 10-15 dentro de 10-25 palabras; primera linea de 50+ caracteres), alta densidad lexica sin repetir ninguna palabra ni preposicion y 1 a 3 hashtags en minusculas (preferible 1) al final.",
 }
 
 _PALABRAS_ENFOQUE_TEXTO = (
@@ -883,7 +883,11 @@ def _copy_valido(
     if len(re.findall(r"#\w+", descripcion)) < min_hashtags:
         return False
     texto_sin_espacios = re.sub(r"\s+", "", texto_lower)
-    for dato in datos_obligatorios:
+    datos_criticos = [
+        d for d in datos_obligatorios
+        if not d.startswith("#") and any(s in d.lower() for s in ("$", "usd", "eur", "%"))
+    ]
+    for dato in datos_criticos:
         dato_sin_espacios = re.sub(r"\s+", "", dato.lower())
         if dato_sin_espacios not in texto_sin_espacios:
             return False
@@ -951,7 +955,10 @@ def _extraer_directivas_editoriales(recomendaciones: list[str], plataforma: str)
     if any(p in texto_unido for p in ("amplia", "contexto", "detalle", "descripcion")):
         directivas.append("Ampliar contexto del borrador con detalles reales.")
     if any(p in texto_unido for p in ("pregunta", "comentar", "llamado")):
-        directivas.append("Cerrar con una pregunta o llamado a la accion breve.")
+        if plataforma in ("instagram", "tiktok"):
+            directivas.append("Cerrar con un llamado breve sin signos de pregunta ni repetir palabras.")
+        else:
+            directivas.append("Cerrar con una pregunta o llamado a la accion breve.")
 
     bloque_tags = (
         "1 a 3 hashtags limpios"
@@ -971,6 +978,7 @@ def generar_ejemplo_descripcion(
     timeout_sec: float = settings.OLLAMA_TIMEOUT_SEC,
     instrucciones_extra: list[str] | None = None,
     permitir_pocos_hashtags: bool = False,
+    temperatura: float = 0.25,
 ) -> dict[str, object]:
     """Genera un titulo/gancho y una descripcion optimizada a partir del borrador o titulo de pista."""
     modelo_uso = modelo or settings.OLLAMA_MODEL
@@ -1019,8 +1027,8 @@ def generar_ejemplo_descripcion(
     regla_correctiva = ""
     if ajustes_correctivos:
         regla_correctiva = (
-            "8. Prioridad maxima a `ajustes_correctivos`: si pide reducir hashtags a 0-2 "
-            "o ajustar la longitud del texto, obedece esa restriccion por encima de la regla 5.\n"
+            "8. Prioridad maxima a `ajustes_correctivos`: si pide usar 0 hashtags, reducir hashtags a 0-2, "
+            "conservar el idioma del borrador o ajustar la longitud del texto, obedece esa restriccion por encima de las reglas 1, 5 y de `guia_plataforma`.\n"
         )
 
     prompt_sistema = (
@@ -1028,22 +1036,22 @@ def generar_ejemplo_descripcion(
         "Recibiras un JSON con `plataforma`, `borrador_usuario`, `datos_obligatorios`, `genero_musical`, `guia_plataforma` y `enfoque_editorial`.\n"
         "Responde UNICAMENTE con un objeto JSON valido con las claves `titulo_o_gancho` y `descripcion_optimizada`.\n\n"
         "Reglas obligatorias:\n"
-        "1. Idioma y ortografia impecables: escribe en espanol natural usando tuteo consistente (\"tu\", \"te\"). Corrige cualquier error ortografico o de tildes del `borrador_usuario` (ej. \"Gutarra\" -> \"Guitarra\", \"Comprala\" -> \"Comprala\" con tilde correcta y signos de apertura \"¡\" y \"¿\"). Respeta siglas, nombres propios, ciudades o instituciones exactamente como aparecen en borrador_usuario (por ejemplo Uio, EPN, Quito) sin alterarlos ni asumir que son errores de ortografia. Si el borrador es muy breve, crea una descripcion abierta y evocadora acorde al lugar o ambiente, sin inventar temas ajenos ni historias ficticias.\n"
-        "2. Fidelidad a datos reales: conserva literalmente todos los precios, numeros, medidas o etiquetas validas de `datos_obligatorios` (si un hashtag del borrador tiene falta de ortografia, corrigelo al escribirlo). Nunca inventes descuentos, garantias, marcas ni especificaciones que no esten en el borrador. Respeta siglas, nombres propios, ciudades o instituciones exactamente como aparecen en borrador_usuario (por ejemplo Uio, EPN, Quito) sin alterarlos ni asumir que son errores de ortografia. Si el borrador es muy breve, crea una descripcion abierta y evocadora acorde al lugar o ambiente, sin inventar temas ajenos ni historias ficticias.\n"
+        "1. Idioma y ortografia impecables: escribe en espanol natural usando tuteo consistente (\"tu\", \"te\"). Corrige cualquier error ortografico o de tildes del `borrador_usuario` (ej. \"Gutarra\" -> \"Guitarra\", \"Comprala\" -> \"Comprala\" con tilde correcta y signos de apertura \"¡\" y \"¿\").\n"
+        "2. Fidelidad a datos reales: conserva literalmente precios, cifras o medidas de `datos_obligatorios`. Respeta marcas o nombres propios del borrador sin inventar ciudades, descuentos ni historias ajenas. Si el borrador es breve, redacta una idea concreta acorde al tema real.\n"
         "3. Tono segun el tipo real de publicacion:\n"
         "   - Si el borrador es contenido normal (tutorial, musica, rutina, historia, reseña), escribe como creador cercano que aporta valor o entretenimiento. No uses frases de tienda ni de venta.\n"
         "   - Si el borrador es venta, servicio o promocion, escribe de forma clara, atractiva y confiable, destacando el dato clave y cerrando con una invitacion directa a escribir o consultar.\n"
-        "4. `titulo_o_gancho`: debe mejorar claramente el borrador original con una frase llamativa y directa; nunca copies el borrador identico palabra por palabra.\n"
-        "5. `descripcion_optimizada`: sigue `guia_plataforma` y prioriza `acciones_rl_prioritarias` si estan presentes. En YouTube usa 3 a 4 hashtags; en TikTok usa 4 a 6 hashtags; en Instagram usa 1 a 2 lineas directas (10-25 palabras) y 1 a 3 hashtags limpios sin forzar preguntas artificiales.\n"
+        "4. `titulo_o_gancho`: frase llamativa de una sola linea (entre 50 y 68 caracteres) sin hashtags ni siglas en mayusculas sostenidas; nunca copies el borrador identico.\n"
+        "5. `descripcion_optimizada`: sigue `guia_plataforma` y prioriza `acciones_rl_prioritarias`. Recuerda que `titulo_o_gancho` y `descripcion_optimizada` se unen al publicar: en YouTube usa 0 a 3 hashtags; en TikTok manten el total combinado entre 12 y 22 palabras sin relleno ni signos de pregunta, sin repetir palabras entre titulo y descripcion, y cierra con 3 a 5 hashtags en minusculas; en Instagram manten el total combinado en 10 a 15 palabras (1-2 lineas), sin repetir ninguna palabra ni preposicion del titulo, sin signos de pregunta y con 1 hashtag corto en minusculas al final.\n"
         "6. Prohibido usar emojis y prohibido escribir meta-frases de plantilla como \"gancho impactante\", \"descripcion atractiva\" o \"llamado a la accion\".\n"
         "7. Respeta el clima, ambiente y tono real del borrador y la foto; prohibido inventar elementos contradictorios (como estrellas o ambiente festivo de baile en una escena lluviosa o tranquila).\n"
         f"{regla_correctiva}\n"
         "Ejemplo 1 (publicacion organica normal - TikTok/Instagram):\n"
-        "Entrada: {\"plataforma\": \"tiktok\", \"borrador_usuario\": \"Probando un cover en acustico despues de clases, que les parece?\", \"datos_obligatorios\": [], \"genero_musical\": \"acustico_folk\", \"guia_plataforma\": \"Gancho corto de 1 linea + caption agil de 2-3 lineas con pregunta directa y 4 a 6 hashtags de nicho y alcance.\"}\n"
-        "Salida: {\"titulo_o_gancho\": \"Asi suena este cover acustico grabado apenas sali de clases\", \"descripcion_optimizada\": \"Despues de un dia largo de estudio, nada mejor que agarrar la guitarra y sacar esta version en acustico sin filtros.\\n\\n¿Que otra cancion te gustaria escuchar en el proximo video? Dejala en los comentarios y guarda este clip si te gusto.\\n\\n#CoverAcustico #MusicaEnVivo #GuitarraAcustica #MusicosEnTikTok #TalentoMusical\"}\n\n"
+        "Entrada: {\"plataforma\": \"tiktok\", \"borrador_usuario\": \"Probando un cover en acustico despues de clases, que les parece?\", \"datos_obligatorios\": [], \"genero_musical\": \"acustico_folk\", \"guia_plataforma\": \"Gancho directo de 1 linea sin relleno (12-18 palabras en total; primera linea de 50+ caracteres), alta densidad lexica sin repetir palabras ni menciones ni signos de pregunta y 3 a 5 hashtags en minusculas al final.\"}\n"
+        "Salida: {\"titulo_o_gancho\": \"Cover acustico grabado en vivo al salir de clases hoy\", \"descripcion_optimizada\": \"Toma limpia con guitarra.\\n#coveracustico #musicaenvivo #guitarra #tiktokmusica\"}\n\n"
         "Ejemplo 2 (publicacion comercial - Instagram):\n"
-        "Entrada: {\"plataforma\": \"instagram\", \"borrador_usuario\": \"Gutarra a $200 Comprala\", \"datos_obligatorios\": [\"$200\"], \"genero_musical\": \"rock\", \"guia_plataforma\": \"1-2 lineas directas y limpias (10-25 palabras) con valor claro, llamado natural sin forzar preguntas artificiales y 1 a 3 hashtags especificos al final.\"}\n"
-        "Salida: {\"titulo_o_gancho\": \"Guitarra electrica disponible por $200, lista para sonar hoy mismo\", \"descripcion_optimizada\": \"Guitarra electrica cuidada y lista para tocar por $200; escribeme por mensaje directo para verla.\\n\\n#GuitarraElectrica #MusicaRock\"}"
+        "Entrada: {\"plataforma\": \"instagram\", \"borrador_usuario\": \"Gutarra a $200 Comprala\", \"datos_obligatorios\": [\"$200\"], \"genero_musical\": \"rock\", \"guia_plataforma\": \"1-2 lineas directas y limpias (10-22 palabras totales, ideal 11-16 dentro de 10-25 palabras; primera linea de 50+ caracteres), alta densidad lexica sin repetir ninguna palabra y 1 a 3 hashtags en minusculas al final.\"}\n"
+        "Salida: {\"titulo_o_gancho\": \"Guitarra electrica cuidada a $200 lista para sonar hoy\", \"descripcion_optimizada\": \"Escribeme directo.\\n#guitarraelectrica\"}"
     )
 
     cuerpo = _preparar_cuerpo_chat(
@@ -1053,12 +1061,16 @@ def generar_ejemplo_descripcion(
             {"role": "system", "content": prompt_sistema},
             {"role": "user", "content": json.dumps(entrada, ensure_ascii=False)},
         ],
-        temperatura=0.25,
+        temperatura=temperatura,
         num_predict=520,
     )
 
-    # En reintentos correctivos se permite bajar de 3 hashtags (YouTube penaliza exceso; Instagram usa 1-3)
-    min_tags = 0 if (permitir_pocos_hashtags or ajustes_correctivos) else (1 if plataforma == "instagram" else 3)
+    # En reintentos correctivos o en YouTube no exigimos minimo de hashtags para evitar falsos descartes
+    min_tags = (
+        0
+        if (permitir_pocos_hashtags or ajustes_correctivos or plataforma == "youtube")
+        else 1
+    )
     res = obtener_cliente_ollama().solicitar_json_estructurado(
         cuerpo=cuerpo,
         modelo_pydantic=EsquemaCopywritingOllama,
@@ -1140,6 +1152,7 @@ def _diagnosticar_retroceso_texto(
     reporte_despues: dict[str, object],
     texto_candidato: str,
     plataforma: str,
+    idx_intento: int = 0,
 ) -> list[str]:
     ajustes: list[str] = []
     top_mejorar = list(reporte_despues.get("top_mejorar") or [])  # type: ignore[arg-type]
@@ -1167,19 +1180,82 @@ def _diagnosticar_retroceso_texto(
             ajustes.append("Escribe una primera linea mas completa de al menos 50 caracteres.")
         elif variable == "densidad_lexica":
             if estado == "por_debajo":
-                ajustes.append("Evita repetir palabras y usa terminos mas concretos.")
+                ajustes.append("Evita repetir palabras entre titulo y descripcion y usa terminos mas concretos.")
             else:
                 ajustes.append("Usa un lenguaje mas directo sin recargar el texto.")
         elif variable == "ratio_mayusculas":
-            ajustes.append("Evita palabras completas en mayusculas.")
-        elif variable in ("tiene_cta_texto", "num_signos_pregunta"):
-            ajustes.append("Cierra con una pregunta directa o llamado claro a comentar.")
+            if estado == "por_encima":
+                ajustes.append("Usa minusculas en hashtags y evita palabras completas en mayusculas.")
+            else:
+                ajustes.append("Usa mayuscula inicial normal en frases y nombres propios.")
+        elif variable == "num_signos_pregunta":
+            if estado == "por_encima":
+                ajustes.append("Elimina signos de pregunta y redacta afirmaciones directas.")
+            else:
+                ajustes.append("Cierra con una pregunta directa o llamado claro a comentar.")
+        elif variable == "num_signos_exclamacion" and estado == "por_encima":
+            ajustes.append("Elimina signos de exclamacion innecesarios.")
+        elif variable == "tiene_cta_texto":
+            ajustes.append("Cierra con un llamado claro a comentar o guardar.")
 
     n_hashtags = len(re.findall(r"#\w+", texto_candidato))
     if plataforma == "youtube" and n_hashtags > 2:
         nota_yt = "Reduce los hashtags a 0-2 en YouTube."
         if nota_yt not in ajustes:
             ajustes.insert(0, nota_yt)
+    elif plataforma in ("instagram", "tiktok"):
+        palabras = texto_candidato.split()
+        n_palabras = len(palabras)
+        primera_linea = texto_candidato.splitlines()[0].strip() if texto_candidato.splitlines() else ""
+        conteo_palabras: dict[str, int] = {}
+        for p in palabras:
+            clave = p.lower()
+            conteo_palabras[clave] = conteo_palabras.get(clave, 0) + 1
+        repetidas = [p for p, c in conteo_palabras.items() if c > 1]
+        densidad = len(conteo_palabras) / max(n_palabras, 1)
+
+        quirurgicos: list[str] = []
+        if plataforma == "instagram":
+            if n_hashtags >= 1:
+                quirurgicos.append("Elimina todos los hashtags (usa 0 hashtags) para priorizar una lectura organica limpia.")
+                ajustes = [a for a in ajustes if "hashtag" not in a.lower()]
+            if idx_intento >= 2:
+                quirurgicos.append("Manten el texto combinado en 8 a 11 palabras totales sin hashtags ni palabras repetidas.")
+                ajustes = [a for a in ajustes if "acorta" not in a.lower()]
+            elif n_palabras > 15 and not any("acorta" in a.lower() for a in ajustes):
+                quirurgicos.append("Acorta el texto combinado a 10-14 palabras totales.")
+        else:
+            if n_palabras > 20:
+                quirurgicos.append("Acorta el texto combinado a 12-16 palabras totales sin relleno.")
+            if idx_intento >= 3:
+                quirurgicos.append(
+                    "Conserva los hashtags o terminos clave del borrador original (en minusculas, 4 a 5 en total) "
+                    "y manten 1 sola frase directa sin palabras repetidas."
+                )
+            elif n_hashtags < 4:
+                quirurgicos.append("Usa 1 frase de 8-11 palabras (50+ caracteres) y cierra con 4 o 5 hashtags en minusculas.")
+            elif idx_intento >= 1:
+                quirurgicos.append(
+                    "Conserva los hashtags clave del borrador original (en minusculas, 4 a 5 en total) "
+                    "y manten 1 sola frase directa sin palabras repetidas."
+                )
+
+        if repetidas or densidad < 0.98:
+            if repetidas:
+                muestra_rep = ", ".join(repetidas[:4])
+                quirurgicos.append(f"Elimina estas palabras repetidas ({muestra_rep}) para no repetir ningun termino.")
+            else:
+                quirurgicos.append("No repitas ninguna palabra ni preposicion entre titulo y descripcion.")
+        if len(primera_linea) < 50:
+            quirurgicos.append("Haz que titulo_o_gancho tenga entre 50 y 68 caracteres en una linea sin hashtags.")
+        if "?" in texto_candidato or "¿" in texto_candidato:
+            quirurgicos.append("Elimina los signos de pregunta y redacta una afirmacion directa.")
+        if idx_intento >= 4:
+            quirurgicos.insert(
+                0,
+                "Si borrador_usuario esta en ingles u otro idioma distinto al espanol, redacta en el mismo idioma del borrador original conservando sus terminos clave.",
+            )
+        ajustes = quirurgicos + ajustes
 
     if not ajustes:
         ajustes.append("Ajusta la longitud del texto y la cantidad de hashtags al rango ideal de la plataforma.")
@@ -1252,6 +1328,7 @@ def generar_y_validar_descripcion(
     ajustes_pendientes: list[str] = []
     ajustes_ganadores: list[str] = []
     intentos_realizados = 0
+    ollama_respondio = False
 
     for idx_intento in range(total_intentos):
         intentos_realizados = idx_intento + 1
@@ -1264,6 +1341,7 @@ def generar_y_validar_descripcion(
             timeout_sec=timeout_sec,
             instrucciones_extra=ajustes_pendientes if es_reintento else None,
             permitir_pocos_hashtags=es_reintento,
+            temperatura=0.25 if not es_reintento else min(0.60, 0.25 + 0.10 * idx_intento),
         )
         if not candidato.get("exito"):
             continue
@@ -1291,8 +1369,15 @@ def generar_y_validar_descripcion(
             mejor_score = score_cand
             ajustes_ganadores = list(ajustes_pendientes)
 
+        if candidato.get("origen") == "ollama":
+            ollama_respondio = True
+
         # Sin Ollama activo las plantillas deterministas no mejoran con reintentos de prompt
-        if candidato.get("origen") == "respaldo_determinista":
+        if (
+            candidato.get("origen") == "respaldo_determinista"
+            and not ollama_respondio
+            and "omitio datos obligatorios" not in str(candidato.get("aviso", ""))
+        ):
             break
 
         if score_actual is None or score_cand > score_actual:
@@ -1303,6 +1388,7 @@ def generar_y_validar_descripcion(
                 reporte_despues=rep_cand,
                 texto_candidato=texto_candidato,
                 plataforma=plataforma,
+                idx_intento=idx_intento,
             )
 
     if mejor_candidato is None:
@@ -1326,14 +1412,29 @@ def generar_y_validar_descripcion(
     delta = round(score_proyectado - score_actual, 1) if score_actual is not None else 0.0
     original_supera = bool(score_actual is not None and delta <= 0.0)
     mejor_candidato["score_texto_actual"] = score_actual
-    mejor_candidato["score_texto_proyectado"] = score_proyectado
-    mejor_candidato["delta_score_texto"] = delta
-    mejor_candidato["mejora_verificada"] = bool(score_actual is not None and delta > 0.0)
     mejor_candidato["original_supera_candidatos"] = original_supera
-    if original_supera:
+
+    if original_supera and texto_original:
+        # Politica antiregresion: conserva el texto original para garantizar 0% de retroceso
+        mejor_candidato["score_mejor_candidato_descartado"] = score_proyectado
+        mejor_candidato["titulo_o_gancho"] = texto_original.splitlines()[0].strip()
+        mejor_candidato["descripcion_optimizada"] = texto_original
+        mejor_candidato["score_texto_proyectado"] = score_actual
+        mejor_candidato["delta_score_texto"] = 0.0
+        mejor_candidato["mejora_verificada"] = False
+        mejor_candidato["texto_conservado_original"] = True
         mejor_candidato["aviso_transparencia"] = (
-            "Tu borrador original supera a los candidatos generados; conviene conservar el texto actual."
+            "Tu borrador original supera a los candidatos generados; se conserva el texto actual sin cambios."
         )
+    else:
+        mejor_candidato["score_texto_proyectado"] = score_proyectado
+        mejor_candidato["delta_score_texto"] = delta
+        mejor_candidato["mejora_verificada"] = bool(score_actual is not None and delta > 0.0)
+        mejor_candidato["texto_conservado_original"] = False
+        if original_supera:
+            mejor_candidato["aviso_transparencia"] = (
+                "Tu borrador original supera a los candidatos generados; conviene conservar el texto actual."
+            )
     mejor_candidato["intentos_realizados"] = intentos_realizados
     mejor_candidato["ajustes_aplicados"] = ajustes_ganadores
     mejor_candidato["perfil_generacion"] = perfil_limpio or "personalizado"

@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import importlib
+import importlib.util
 import io
+import os
 from pathlib import Path
 import re
 
 import numpy as np
 from PIL import Image
 import torch
+
+from config import settings
 
 PALABRAS_GENERO: dict[str, tuple[str, ...]] = {
     "acustico_folk": ("acustico", "acoustic", "folk", "guitarra", "cantautor"),
@@ -106,17 +111,56 @@ def _energia_temperatura_imagen(
     return energia_visual, temperatura
 
 
+def _resolver_perfil(perfil: str | None) -> str:
+    base = perfil if perfil is not None else os.getenv("PERFIL_EJECUCION", settings.PERFIL_EJECUCION)
+    perfil_limpio = str(base).strip().lower()
+    return perfil_limpio if perfil_limpio in ("full", "light") else "full"
+
+
+def _resumir_energia_valencia_onda(
+    waveform_audio: np.ndarray | None,
+    sr_audio: int = 22050,
+) -> tuple[float, float]:
+    if waveform_audio is None:
+        return 0.5, 0.5
+    onda = np.asarray(waveform_audio, dtype=np.float32).reshape(-1)
+    if onda.size == 0:
+        return 0.5, 0.5
+    rms = float(np.sqrt(np.mean(onda ** 2)))
+    energia = float(np.clip(rms / 0.22, 0.05, 0.98))
+
+    espectro = np.abs(np.fft.rfft(onda))
+    frecuencias = np.fft.rfftfreq(onda.size, d=1.0 / max(int(sr_audio), 1))
+    potencia = espectro ** 2
+    energia_total = float(np.sum(potencia)) + 1e-12
+    brillo = float(np.sum(potencia[frecuencias >= 1200.0]) / energia_total)
+    valencia = float(np.clip(0.30 + 0.55 * brillo, 0.0, 1.0))
+    return energia, valencia
+
+
 class EvaluadorCoherenciaMultimodal:
     """Evalua coherencia semantica y de energia entre imagen, texto y audio."""
 
-    def __init__(self) -> None:
+    def __init__(self, perfil: str | None = None, habilitar_clap: bool | None = None) -> None:
         self.dispositivo = "cuda" if torch.cuda.is_available() else "cpu"
+        self.perfil = _resolver_perfil(perfil)
+        self.habilitar_clap = (self.perfil == "full") if habilitar_clap is None else bool(habilitar_clap)
         self._clip_texto = None
         self._clip_imagen = None
         self._clip_intentado = False
         self._clap_modelo = None
         self._clap_procesador = None
         self._clap_intentado = False
+        self._clap_origen = "desactivado" if self.habilitar_clap else "desactivado_por_perfil"
+
+    def estado_clap(self) -> dict[str, object]:
+        return {
+            "perfil": self.perfil,
+            "habilitado": self.habilitar_clap,
+            "intentado": self._clap_intentado,
+            "disponible": self._clap_modelo is not None,
+            "origen": self._clap_origen,
+        }
 
     def _cargar_clip(self) -> tuple[object | None, object | None]:
         if self._clip_intentado:
@@ -132,10 +176,42 @@ class EvaluadorCoherenciaMultimodal:
             self._clip_imagen = None
         return self._clip_texto, self._clip_imagen
 
+    def _localizar_checkpoint_clap(self) -> Path | None:
+        ruta_env = os.getenv("RUTA_CKPT_CLAP", "").strip()
+        candidatos = [
+            Path(ruta_env) if ruta_env else None,
+            settings.MODELOS_DIR / "clap" / "music_speech_audioset_epoch_15_esc_89.98.pt",
+            settings.MODELOS_DIR / "clap" / "clap.pt",
+        ]
+        for candidato in candidatos:
+            if candidato is not None and candidato.is_file():
+                return candidato
+        return None
+
     def _cargar_clap(self) -> tuple[object | None, object | None]:
         if self._clap_intentado:
             return self._clap_modelo, self._clap_procesador
         self._clap_intentado = True
+        if not self.habilitar_clap:
+            self._clap_origen = "desactivado_por_perfil"
+            return None, None
+
+        ruta_ckpt = self._localizar_checkpoint_clap()
+        if ruta_ckpt is not None and importlib.util.find_spec("laion_clap") is not None:
+            try:
+                laion_clap = importlib.import_module("laion_clap")
+                modelo = laion_clap.CLAP_Module(enable_fusion=False)
+                modelo.load_ckpt(str(ruta_ckpt))
+                if hasattr(modelo, "eval"):
+                    modelo.eval()
+                self._clap_modelo = modelo
+                self._clap_procesador = None
+                self._clap_origen = "laion_clap_local"
+                return self._clap_modelo, self._clap_procesador
+            except (ImportError, OSError, RuntimeError, ValueError, TypeError):
+                self._clap_modelo = None
+                self._clap_procesador = None
+
         try:
             from transformers import ClapModel, ClapProcessor
 
@@ -143,9 +219,11 @@ class EvaluadorCoherenciaMultimodal:
             self._clap_procesador = ClapProcessor.from_pretrained(MODELO_CLAP, local_files_only=True)
             self._clap_modelo = ClapModel.from_pretrained(MODELO_CLAP, local_files_only=True)
             self._clap_modelo.eval()
-        except Exception:
+            self._clap_origen = "transformers_local"
+        except (ImportError, OSError, RuntimeError, ValueError, TypeError):
             self._clap_modelo = None
             self._clap_procesador = None
+            self._clap_origen = "respaldo_determinista"
         return self._clap_modelo, self._clap_procesador
 
     def _similitud_imagen_texto(
@@ -206,6 +284,66 @@ class EvaluadorCoherenciaMultimodal:
             return 0.25
         return float(np.clip(0.45 + 0.30 * min(desv_color / 65.0, 1.0), 0.0, 1.0))
 
+    def _calcular_similitud_clap(
+        self,
+        texto: str,
+        waveform_audio: np.ndarray,
+        sr_audio: int,
+    ) -> float | None:
+        if not self.habilitar_clap:
+            return None
+        clap_modelo, clap_proc = self._cargar_clap()
+        if clap_modelo is None:
+            return None
+
+        onda = np.asarray(waveform_audio, dtype=np.float32).reshape(-1)
+        if onda.size == 0:
+            return None
+
+        try:
+            if clap_proc is None and hasattr(clap_modelo, "get_audio_embedding_from_data"):
+                emb_a = np.asarray(
+                    clap_modelo.get_audio_embedding_from_data(x=[onda], use_tensor=False),
+                    dtype=np.float32,
+                )[0]
+                emb_t = np.asarray(
+                    clap_modelo.get_text_embedding([texto[:256]], use_tensor=False),
+                    dtype=np.float32,
+                )[0]
+                norma = float(np.linalg.norm(emb_a) * np.linalg.norm(emb_t))
+                if norma <= 1e-12:
+                    return None
+                cos = float(np.dot(emb_a, emb_t) / norma)
+            elif clap_proc is not None:
+                sr_objetivo = int(sr_audio)
+                sr_proc = getattr(getattr(clap_proc, "feature_extractor", None), "sampling_rate", None)
+                if isinstance(sr_proc, int) and sr_proc > 0 and sr_proc != sr_objetivo:
+                    import librosa
+
+                    onda = librosa.resample(onda, orig_sr=sr_objetivo, target_sr=sr_proc)
+                    sr_objetivo = sr_proc
+
+                inputs = clap_proc(
+                    text=[texto[:256]],
+                    audios=onda,
+                    sampling_rate=sr_objetivo,
+                    return_tensors="pt",
+                    padding=True,
+                )
+                with torch.inference_mode():
+                    salida = clap_modelo(**inputs)
+                    emb_a = salida.audio_embeds[0]
+                    emb_t = salida.text_embeds[0]
+                    cos = float(torch.nn.functional.cosine_similarity(emb_a, emb_t, dim=0).item())
+            else:
+                return None
+
+            if not np.isfinite(cos):
+                return None
+            return float(np.clip((cos + 0.1) / 0.6, 0.0, 1.0))
+        except (RuntimeError, ValueError, TypeError, OSError):
+            return None
+
     def _similitud_audio_texto(
         self,
         texto: str,
@@ -216,24 +354,13 @@ class EvaluadorCoherenciaMultimodal:
         sr_audio: int = 22050,
     ) -> float:
         if waveform_audio is not None:
-            clap_modelo, clap_proc = self._cargar_clap()
-            if clap_modelo is not None and clap_proc is not None:
-                try:
-                    inputs = clap_proc(
-                        text=[texto[:256]],
-                        audios=waveform_audio,
-                        sampling_rate=sr_audio,
-                        return_tensors="pt",
-                        padding=True,
-                    )
-                    with torch.inference_mode():
-                        salida = clap_modelo(**inputs)
-                        emb_a = salida.audio_embeds[0]
-                        emb_t = salida.text_embeds[0]
-                        cos = float(torch.nn.functional.cosine_similarity(emb_a, emb_t, dim=0).item())
-                    return float(np.clip((cos + 0.1) / 0.6, 0.0, 1.0))
-                except Exception:
-                    pass
+            score_clap = self._calcular_similitud_clap(
+                texto=texto,
+                waveform_audio=waveform_audio,
+                sr_audio=sr_audio,
+            )
+            if score_clap is not None:
+                return score_clap
 
         texto_lower = texto.lower()
         tokens = set(re.findall(r"[a-z0-9_]+", texto_lower))
@@ -241,8 +368,11 @@ class EvaluadorCoherenciaMultimodal:
         coincide_genero = any(p in texto_lower or p in tokens for p in palabras_gen)
         bono_genero = 0.22 if coincide_genero else 0.0
 
-        energia_audio = float((metricas_audio or {}).get("energy", 0.5) or 0.5)
-        valencia_audio = float((metricas_audio or {}).get("valence", 0.5) or 0.5)
+        if metricas_audio:
+            energia_audio = float(metricas_audio.get("energy", 0.5) or 0.5)
+            valencia_audio = float(metricas_audio.get("valence", 0.5) or 0.5)
+        else:
+            energia_audio, valencia_audio = _resumir_energia_valencia_onda(waveform_audio, sr_audio)
         energia_texto, valencia_texto = _energia_sentimiento_texto(texto, metricas_texto)
 
         dist = 0.6 * abs(energia_audio - energia_texto) + 0.4 * abs(valencia_audio - valencia_texto)
@@ -254,9 +384,14 @@ class EvaluadorCoherenciaMultimodal:
         imagen_pil: Image.Image | None,
         metricas_audio: dict[str, float] | None,
         metricas_imagen: dict[str, float] | None,
+        waveform_audio: np.ndarray | None = None,
+        sr_audio: int = 22050,
     ) -> float:
-        energia_audio = float((metricas_audio or {}).get("energy", 0.5) or 0.5)
-        valencia_audio = float((metricas_audio or {}).get("valence", 0.5) or 0.5)
+        if metricas_audio:
+            energia_audio = float(metricas_audio.get("energy", 0.5) or 0.5)
+            valencia_audio = float(metricas_audio.get("valence", 0.5) or 0.5)
+        else:
+            energia_audio, valencia_audio = _resumir_energia_valencia_onda(waveform_audio, sr_audio)
         energia_visual, temperatura_visual = _energia_temperatura_imagen(imagen_pil, metricas_imagen)
 
         dist = 0.6 * abs(energia_audio - energia_visual) + 0.4 * abs(valencia_audio - temperatura_visual)
@@ -272,6 +407,7 @@ class EvaluadorCoherenciaMultimodal:
         genero_musical: str = "otros",
         waveform_audio: np.ndarray | None = None,
         descripcion_imagen: str | None = None,
+        sr_audio: int = 22050,
     ) -> dict[str, object]:
         """Calcula puntajes de coherencia [0, 1] por par activo y score global [0, 100]."""
         texto_limpio = texto.strip() if isinstance(texto, str) and texto.strip() else None
@@ -309,6 +445,7 @@ class EvaluadorCoherenciaMultimodal:
                     metricas_audio=metricas_audio,
                     metricas_texto=metricas_texto,
                     waveform_audio=waveform_audio,
+                    sr_audio=sr_audio,
                 ),
                 4,
             )
@@ -319,6 +456,8 @@ class EvaluadorCoherenciaMultimodal:
                     imagen_pil=imagen_pil,
                     metricas_audio=metricas_audio,
                     metricas_imagen=metricas_imagen,
+                    waveform_audio=waveform_audio,
+                    sr_audio=sr_audio,
                 ),
                 4,
             )
@@ -368,8 +507,13 @@ class EvaluadorCoherenciaMultimodal:
 _INSTANCIA_EVALUADOR: EvaluadorCoherenciaMultimodal | None = None
 
 
-def obtener_evaluador_coherencia() -> EvaluadorCoherenciaMultimodal:
+def obtener_evaluador_coherencia(perfil: str | None = None) -> EvaluadorCoherenciaMultimodal:
     global _INSTANCIA_EVALUADOR
+    if perfil is not None:
+        perfil_obj = _resolver_perfil(perfil)
+        if _INSTANCIA_EVALUADOR is None or _INSTANCIA_EVALUADOR.perfil != perfil_obj:
+            return EvaluadorCoherenciaMultimodal(perfil=perfil_obj)
+        return _INSTANCIA_EVALUADOR
     if _INSTANCIA_EVALUADOR is None:
         _INSTANCIA_EVALUADOR = EvaluadorCoherenciaMultimodal()
     return _INSTANCIA_EVALUADOR

@@ -24,6 +24,7 @@ if str(RAIZ_PROYECTO) not in sys.path:
 
 from config import settings
 from src.inferencia.asesor_ollama import (
+    PATRON_EMOJIS,
     _combinar_copy,
     generar_ejemplo_descripcion,
     generar_recomendaciones_asesor,
@@ -252,16 +253,20 @@ def auditar_texto(
                 motor=motor,
                 modelo=modelo,
                 host=host,
-                intentos=2,
+                perfil_generacion="full",
             )
-            score_val = float(copy_validado.get("score_texto_proyectado") or score_base)
+            score_val = (
+                float(copy_validado["score_texto_proyectado"])
+                if copy_validado.get("score_texto_proyectado") is not None
+                else score_base
+            )
             delta_val = round(score_val - score_antes, 1)
 
             resumen_global_deltas_base.append(delta_base)
             resumen_global_deltas_val.append(delta_val)
             casos.append(
                 {
-                    "texto_antes_preview": texto_orig[:100],
+                    "texto_antes_preview": PATRON_EMOJIS.sub("", texto_orig).strip()[:100],
                     "score_antes": score_antes,
                     "score_despues_baseline": score_base,
                     "delta_baseline": delta_base,
@@ -270,6 +275,7 @@ def auditar_texto(
                     "score_despues_validado": score_val,
                     "delta_validado": delta_val,
                     "intentos_validacion": copy_validado.get("intentos_realizados"),
+                    "original_conservado": bool(copy_validado.get("texto_conservado_original", False)),
                     "ajustes_aplicados": copy_validado.get("ajustes_aplicados", []),
                 }
             )
@@ -290,6 +296,7 @@ def auditar_texto(
         }
 
     n_total = len(resumen_global_deltas_base)
+    no_empeoran_global = sum(1 for d in resumen_global_deltas_val if d >= 0.0)
     return {
         "n_muestras_total": n_total,
         "tasa_mejora_baseline_pct": round(
@@ -298,6 +305,9 @@ def auditar_texto(
         "delta_medio_baseline": round(float(np.mean(resumen_global_deltas_base)), 2) if n_total else 0.0,
         "tasa_mejora_validado_pct": round(
             100.0 * sum(1 for d in resumen_global_deltas_val if d > 0.0) / n_total, 1
+        ) if n_total else 0.0,
+        "tasa_no_retroceso_validado_pct": round(
+            100.0 * no_empeoran_global / n_total, 1
         ) if n_total else 0.0,
         "delta_medio_validado": round(float(np.mean(resumen_global_deltas_val)), 2) if n_total else 0.0,
         "causas_caida_globales": dict(causas_globales.most_common()),
@@ -553,7 +563,8 @@ def _renderizar_markdown(reporte: dict[str, object]) -> str:
         [
             "",
             f"Global Texto: Baseline {txt['tasa_mejora_baseline_pct']:.1f}% mejora (delta medio {txt['delta_medio_baseline']:+.2f}) "
-            f"vs Bucle Generate-and-Score {txt['tasa_mejora_validado_pct']:.1f}% mejora (delta medio {txt['delta_medio_validado']:+.2f}).",
+            f"vs Bucle Generate-and-Score {txt['tasa_mejora_validado_pct']:.1f}% mejora "
+            f"(Sin Retroceso {txt['tasa_no_retroceso_validado_pct']:.1f}%, delta medio {txt['delta_medio_validado']:+.2f}).",
             "",
             "## 2. Modalidad Audio (perturbaciones DSP reales)",
             "",

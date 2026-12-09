@@ -1,8 +1,13 @@
 from __future__ import annotations
 
-import json
+import hashlib
+import io
+import re
+import wave
 from pathlib import Path
+from typing import Any
 
+import cv2
 import numpy as np
 
 try:
@@ -51,7 +56,7 @@ except ImportError:
     gym = _GymRespaldo()
     spaces = _EspaciosRespaldo()
 
-from config import settings
+from src.inferencia.predictor_multimodal import obtener_motor
 
 
 ACCIONES_EDITOR: dict[int, str] = {
@@ -92,10 +97,16 @@ NUM_ACCIONES = len(ACCIONES_EDITOR)
 INDICES_ESTADO = {nombre: idx for idx, nombre in enumerate(NOMBRES_ESTADO)}
 PLATAFORMAS_VALIDAS = ("youtube", "tiktok", "instagram")
 
+_HORAS_OPTIMAS_INT = {
+    "youtube": 17,
+    "tiktok": 14,
+    "instagram": 16,
+}
+
 _HORAS_OPTIMAS = {
     "youtube": "17:00",
-    "tiktok": "18:00",
-    "instagram": "19:00",
+    "tiktok": "14:00",
+    "instagram": "16:00",
 }
 
 _HASHTAGS_OPTIMOS = {
@@ -108,6 +119,67 @@ _TEXTO_OPTIMO = {
     "youtube": "gancho fuerte en los primeros 50 caracteres, cuerpo de 80 a 140 palabras y llamado a comentar",
     "tiktok": "gancho directo en los primeros 50 caracteres y descripcion breve de 10 a 22 palabras con CTA",
     "instagram": "primera linea llamativa y pie de 10 a 20 palabras limpio con llamado a guardar o comentar",
+}
+
+_TEMAS_MUESTRA = (
+    "edicion de audio",
+    "produccion musical",
+    "fotografia urbana",
+    "ritmo en reels",
+    "diseno de portadas",
+    "mezcla vocal",
+    "guiones cortos",
+    "iluminacion casera",
+    "transiciones rapidas",
+    "ecualizacion basica",
+)
+
+OBJETIVOS_PLATAFORMA = {
+    "youtube": {
+        "loudness_norm": 0.72,
+        "energy": 0.68,
+        "danceability": 0.62,
+        "num_palabras_norm": 0.62,
+        "longitud_gancho_norm": 0.96,
+        "densidad_lexica": 0.76,
+        "num_hashtags_norm": 0.15,
+        "brillo_medio": 0.45,
+        "brillo_std": 0.34,
+        "saturacion_media": 0.40,
+        "contraste_centro_borde": 0.62,
+        "coherencia_multimodal": 0.85,
+        "hora_publicacion_norm": 17.0 / 23.0,
+    },
+    "tiktok": {
+        "loudness_norm": 0.76,
+        "energy": 0.72,
+        "danceability": 0.76,
+        "num_palabras_norm": 0.14,
+        "longitud_gancho_norm": 0.96,
+        "densidad_lexica": 0.92,
+        "num_hashtags_norm": 0.40,
+        "brillo_medio": 0.51,
+        "brillo_std": 0.25,
+        "saturacion_media": 0.33,
+        "contraste_centro_borde": 0.56,
+        "coherencia_multimodal": 0.86,
+        "hora_publicacion_norm": 14.0 / 23.0,
+    },
+    "instagram": {
+        "loudness_norm": 0.74,
+        "energy": 0.66,
+        "danceability": 0.70,
+        "num_palabras_norm": 0.11,
+        "longitud_gancho_norm": 0.94,
+        "densidad_lexica": 0.92,
+        "num_hashtags_norm": 0.20,
+        "brillo_medio": 0.54,
+        "brillo_std": 0.28,
+        "saturacion_media": 0.35,
+        "contraste_centro_borde": 0.57,
+        "coherencia_multimodal": 0.86,
+        "hora_publicacion_norm": 16.0 / 23.0,
+    },
 }
 
 
@@ -150,124 +222,16 @@ def construir_instruccion_humana(id_accion: int, plataforma: str = "tiktok") -> 
     }
     return instrucciones.get(int(id_accion), instrucciones[0])
 
-AUC_POR_PLATAFORMA = {
-    "youtube": {"audio": 0.8011, "texto": 0.9757, "imagen": 0.8486, "contexto": 0.78},
-    "tiktok": {"audio": 0.8011, "texto": 0.7407, "imagen": 0.7399, "contexto": 0.76},
-    "instagram": {"audio": 0.8011, "texto": 0.7055, "imagen": 0.6454, "contexto": 0.74},
-}
-
-UMBRALES_RESPALDO_TEXTO = {
-    "youtube_texto": {
-        "num_palabras": {"p25": 56.0, "p50": 94.0, "p75": 149.0},
-        "longitud_gancho_50": {"p25": 50.0, "p50": 50.0, "p75": 50.0},
-        "densidad_lexica": {"p25": 0.630, "p50": 0.724, "p75": 0.821},
-        "num_hashtags": {"p25": 0.0, "p50": 1.0, "p75": 2.0},
-        "hora_publicacion": {"p25": 14.0, "p50": 16.0, "p75": 20.0},
-    },
-    "tiktok_texto": {
-        "num_palabras": {"p25": 8.0, "p50": 15.0, "p75": 25.0},
-        "longitud_gancho_50": {"p25": 45.0, "p50": 50.0, "p75": 50.0},
-        "densidad_lexica": {"p25": 0.85, "p50": 0.95, "p75": 1.0},
-        "num_hashtags": {"p25": 2.0, "p50": 4.0, "p75": 7.0},
-        "hora_publicacion": {"p25": 10.0, "p50": 14.0, "p75": 18.0},
-    },
-    "instagram_texto": {
-        "num_palabras": {"p25": 6.0, "p50": 12.0, "p75": 22.0},
-        "longitud_gancho_50": {"p25": 37.0, "p50": 50.0, "p75": 50.0},
-        "densidad_lexica": {"p25": 0.88, "p50": 0.96, "p75": 1.0},
-        "num_hashtags": {"p25": 0.0, "p50": 2.0, "p75": 3.0},
-        "hora_publicacion": {"p25": 8.0, "p50": 16.0, "p75": 20.0},
-    },
-}
-
-UMBRALES_RESPALDO_IMAGEN = {
-    "youtube_imagenes": {
-        "brillo_medio": {"p25": 0.345, "p50": 0.427, "p75": 0.512},
-        "brillo_std": {"p25": 0.296, "p50": 0.335, "p75": 0.361},
-        "saturacion_media": {"p25": 0.281, "p50": 0.376, "p75": 0.472},
-        "contraste_centro_borde": {"p25": 0.135, "p50": 0.198, "p75": 0.264},
-    },
-    "tiktok_imagenes": {
-        "brillo_medio": {"p25": 0.365, "p50": 0.504, "p75": 0.585},
-        "brillo_std": {"p25": 0.196, "p50": 0.235, "p75": 0.271},
-        "saturacion_media": {"p25": 0.199, "p50": 0.284, "p75": 0.383},
-        "contraste_centro_borde": {"p25": -0.048, "p50": 0.021, "p75": 0.101},
-    },
-    "instagram_imagenes": {
-        "brillo_medio": {"p25": 0.424, "p50": 0.533, "p75": 0.636},
-        "brillo_std": {"p25": 0.235, "p50": 0.275, "p75": 0.313},
-        "saturacion_media": {"p25": 0.201, "p50": 0.308, "p75": 0.419},
-        "contraste_centro_borde": {"p25": -0.079, "p50": 0.033, "p75": 0.138},
-    },
-}
-
-OBJETIVOS_PLATAFORMA = {
-    "youtube": {
-        "loudness_norm": 0.72,
-        "energy": 0.68,
-        "danceability": 0.62,
-        "num_palabras_norm": 0.62,
-        "longitud_gancho_norm": 0.96,
-        "densidad_lexica": 0.76,
-        "num_hashtags_norm": 0.20,
-        "brillo_medio": 0.45,
-        "brillo_std": 0.34,
-        "saturacion_media": 0.40,
-        "contraste_centro_borde": 0.62,
-        "coherencia_multimodal": 0.85,
-        "hora_publicacion_norm": 17.0 / 23.0,
-    },
-    "tiktok": {
-        "loudness_norm": 0.76,
-        "energy": 0.72,
-        "danceability": 0.76,
-        "num_palabras_norm": 0.14,
-        "longitud_gancho_norm": 0.96,
-        "densidad_lexica": 0.92,
-        "num_hashtags_norm": 0.45,
-        "brillo_medio": 0.51,
-        "brillo_std": 0.25,
-        "saturacion_media": 0.33,
-        "contraste_centro_borde": 0.56,
-        "coherencia_multimodal": 0.86,
-        "hora_publicacion_norm": 18.0 / 23.0,
-    },
-    "instagram": {
-        "loudness_norm": 0.74,
-        "energy": 0.66,
-        "danceability": 0.70,
-        "num_palabras_norm": 0.11,
-        "longitud_gancho_norm": 0.94,
-        "densidad_lexica": 0.92,
-        "num_hashtags_norm": 0.25,
-        "brillo_medio": 0.54,
-        "brillo_std": 0.28,
-        "saturacion_media": 0.35,
-        "contraste_centro_borde": 0.57,
-        "coherencia_multimodal": 0.86,
-        "hora_publicacion_norm": 19.0 / 23.0,
-    },
-}
-
-
-def _suavizar_banda(valor: float, centro: float, tolerancia: float) -> float:
-    distancia = abs(float(valor) - float(centro)) / max(float(tolerancia), 1e-4)
-    return float(np.exp(-0.5 * (distancia ** 2)))
-
 
 def _normalizar_contraste_cb(valor_crudo: float) -> float:
-    # Mapea contraste centro-borde [-0.5, 0.5] al rango [0.0, 1.0] para el vector de estado
     return float(np.clip(valor_crudo + 0.5, 0.0, 1.0))
 
 
 def _detectar_plataforma(estado: np.ndarray) -> str:
-    idx_yt = INDICES_ESTADO["plat_youtube"]
-    idx_tt = INDICES_ESTADO["plat_tiktok"]
-    idx_ig = INDICES_ESTADO["plat_instagram"]
     puntajes = {
-        "youtube": float(estado[idx_yt]),
-        "tiktok": float(estado[idx_tt]),
-        "instagram": float(estado[idx_ig]),
+        "youtube": float(estado[INDICES_ESTADO["plat_youtube"]]),
+        "tiktok": float(estado[INDICES_ESTADO["plat_tiktok"]]),
+        "instagram": float(estado[INDICES_ESTADO["plat_instagram"]]),
     }
     return max(puntajes, key=puntajes.get)
 
@@ -346,140 +310,277 @@ def construir_estado_desde_diccionario(
     return np.clip(vector, 0.0, 1.0)
 
 
-class EvaluadorProbabilidadViral:
-    """Evalua probabilidad calibrada de exito usando los umbrales empiricos del proyecto."""
+def aplicar_edicion_hora(plataforma: str) -> int:
+    plat = str(plataforma).strip().lower()
+    return int(_HORAS_OPTIMAS_INT.get(plat, 14))
 
-    def __init__(self, dir_modelos: Path | None = None):
-        ruta_base = Path(dir_modelos) if dir_modelos is not None else settings.MODELOS_DIR / "optimizado_gpu"
-        self.umbrales_texto = self._cargar_json(
-            ruta_base / "umbrales_virales_produccion.json",
-            clave_raiz="datasets",
-            respaldo=UMBRALES_RESPALDO_TEXTO,
+
+def aplicar_edicion_hashtags(texto: str, plataforma: str) -> str:
+    cuerpo = re.sub(r"#\w+", "", str(texto)).strip()
+    cuerpo = re.sub(r"[ \t]{2,}", " ", cuerpo)
+    plat = str(plataforma).strip().lower()
+    if plat == "youtube":
+        return f"{cuerpo} #musica".strip()
+    if plat == "tiktok":
+        return f"{cuerpo} #fyp #parati #viral #musica".strip()
+    return f"{cuerpo} #fotografia #creatividad".strip()
+
+
+def aplicar_edicion_texto(texto: str, plataforma: str, tema: str = "produccion audiovisual") -> str:
+    hashtags_actuales = re.findall(r"#\w+", str(texto))
+    sufijo_tags = " ".join(hashtags_actuales)
+    plat = str(plataforma).strip().lower()
+
+    if plat == "youtube":
+        nuevo = (
+            f"COMO DOMINAR {tema.upper()} DESDE CERO EN 5 MINUTOS\n\n"
+            f"En esta guia practica revisamos los errores frecuentes al producir {tema}, "
+            "ajustamos ecualizacion, ritmo de edicion, estructura del gancho inicial y "
+            "criterios visuales para mejorar la retencion durante los primeros treinta segundos. "
+            "Incluye ejemplos comparativos paso a paso, referencias de mezcla y lista de verificacion "
+            "completa para publicar con mejor alcance organico en tu canal.\n\n"
+            "Comenta que parte quieres que profundicemos en el siguiente video y suscribete para "
+            "recibir nuevas plantillas semanales."
         )
-        self.umbrales_imagen = self._cargar_json(
-            ruta_base / "umbrales_virales_imagenes.json",
-            clave_raiz=None,
-            respaldo=UMBRALES_RESPALDO_IMAGEN,
+    elif plat == "tiktok":
+        nuevo = (
+            f"No subas {tema} sin aplicar estos tres ajustes rapidos hoy.\n"
+            "Guarda este clip y comenta cual truco te funciono mejor."
+        )
+    else:
+        nuevo = (
+            f"Tres ajustes rapidos en {tema} para mejorar tus resultados desde hoy.\n"
+            "Guarda esta guia y comparte con tu equipo."
         )
 
-    @staticmethod
-    def _cargar_json(ruta: Path, clave_raiz: str | None, respaldo: dict) -> dict:
-        if not ruta.exists():
-            return respaldo
-        try:
-            with ruta.open("r", encoding="utf-8") as archivo:
-                contenido = json.load(archivo)
-            datos = contenido.get(clave_raiz, contenido) if clave_raiz else contenido
-            return datos if isinstance(datos, dict) and datos else respaldo
-        except (OSError, json.JSONDecodeError):
-            return respaldo
+    if sufijo_tags:
+        return f"{nuevo} {sufijo_tags}".strip()
+    return nuevo
 
-    def _centro_y_ancho(self, origen: dict, dataset: str, variable: str, defecto: tuple[float, float]) -> tuple[float, float]:
-        bloque = origen.get(dataset, {}).get(variable)
-        if not isinstance(bloque, dict):
-            return defecto
-        p25 = float(bloque.get("p25", defecto[0]))
-        p50 = float(bloque.get("p50", defecto[0]))
-        p75 = float(bloque.get("p75", defecto[0]))
-        ancho = max((p75 - p25) * 0.75, defecto[1])
-        return p50, ancho
 
-    def evaluar(self, estado: np.ndarray) -> dict[str, float]:
-        plat = _detectar_plataforma(estado)
-        obj = OBJETIVOS_PLATAFORMA[plat]
-        idx = INDICES_ESTADO
+def _leer_bytes_fuente(fuente: bytes | str | Path) -> bytes:
+    if isinstance(fuente, (bytes, bytearray)):
+        return bytes(fuente)
+    return Path(fuente).read_bytes()
 
-        loudness = float(estado[idx["loudness_norm"]])
-        energy = float(estado[idx["energy"]])
-        danceability = float(estado[idx["danceability"]])
-        silencio = float(estado[idx["silencio_inicial_norm"]])
 
-        palabras = float(estado[idx["num_palabras_norm"]])
-        gancho = float(estado[idx["longitud_gancho_norm"]])
-        densidad = float(estado[idx["densidad_lexica"]])
-        hashtags = float(estado[idx["num_hashtags_norm"]])
-        cta = float(estado[idx["tiene_cta_texto"]])
+def aplicar_edicion_portada(imagen: bytes | str | Path, fuerte: bool = True) -> bytes:
+    datos = _leer_bytes_fuente(imagen)
+    arr = np.frombuffer(datos, dtype=np.uint8)
+    img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    if img is None:
+        return datos
 
-        brillo = float(estado[idx["brillo_medio"]])
-        brillo_std = float(estado[idx["brillo_std"]])
-        saturacion = float(estado[idx["saturacion_media"]])
-        contraste = float(estado[idx["contraste_centro_borde"]])
-        coherencia = float(estado[idx["coherencia_multimodal"]])
-        hora = float(estado[idx["hora_publicacion_norm"]])
+    lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)
+    l, a, b = cv2.split(lab)
+    clahe = cv2.createCLAHE(clipLimit=2.0 if fuerte else 1.5, tileGridSize=(8, 8))
+    l_eq = clahe.apply(l)
+    equilibrada = cv2.cvtColor(cv2.merge((l_eq, a, b)), cv2.COLOR_LAB2BGR)
 
-        # Subpuntaje acustico: cercania al volumen maestro, energia y ausencia de silencio muerto al inicio
-        s_loud = _suavizar_banda(loudness, obj["loudness_norm"], 0.16)
-        s_energy = _suavizar_banda(energy, obj["energy"], 0.24)
-        s_dance = _suavizar_banda(danceability, obj["danceability"], 0.26)
-        s_silencio = float(np.exp(-2.8 * max(silencio - 0.08, 0.0)))
-        score_audio = 0.34 * s_loud + 0.24 * s_energy + 0.16 * s_dance + 0.26 * s_silencio
+    hsv = cv2.cvtColor(equilibrada, cv2.COLOR_BGR2HSV).astype(np.float32)
+    hsv[:, :, 1] = np.clip(hsv[:, :, 1] * (1.16 if fuerte else 1.08), 0, 255)
+    hsv[:, :, 2] = np.clip(hsv[:, :, 2] * (1.10 if fuerte else 1.04) + 6.0, 0, 255)
+    final = cv2.cvtColor(hsv.astype(np.uint8), cv2.COLOR_HSV2BGR)
 
-        # Subpuntaje lexico guiado por bandas p25/p50/p75 reales de cada plataforma
-        ds_txt = f"{plat}_texto"
-        c_pal, a_pal = self._centro_y_ancho(self.umbrales_texto, ds_txt, "num_palabras", (25.0, 20.0))
-        s_pal = _suavizar_banda(palabras * 160.0, c_pal, max(a_pal, 14.0))
-        s_gancho = _suavizar_banda(gancho, obj["longitud_gancho_norm"], 0.24)
-        s_dens = _suavizar_banda(densidad, obj["densidad_lexica"], 0.20)
-        s_tags = _suavizar_banda(hashtags, obj["num_hashtags_norm"], 0.18)
-        s_cta = 0.35 + 0.65 * cta
-        score_texto = 0.22 * s_pal + 0.26 * s_gancho + 0.14 * s_dens + 0.22 * s_tags + 0.16 * s_cta
+    ok, buf = cv2.imencode(".png", final)
+    return buf.tobytes() if ok else datos
 
-        # Subpuntaje visual de portada
-        ds_img = f"{plat}_imagenes"
-        c_brillo, a_brillo = self._centro_y_ancho(self.umbrales_imagen, ds_img, "brillo_medio", (0.48, 0.14))
-        c_bstd, a_bstd = self._centro_y_ancho(self.umbrales_imagen, ds_img, "brillo_std", (0.28, 0.08))
-        c_sat, a_sat = self._centro_y_ancho(self.umbrales_imagen, ds_img, "saturacion_media", (0.34, 0.13))
-        s_brillo = _suavizar_banda(brillo, c_brillo, max(a_brillo, 0.12))
-        s_bstd = _suavizar_banda(brillo_std, c_bstd, max(a_bstd, 0.08))
-        s_sat = _suavizar_banda(saturacion, c_sat, max(a_sat, 0.12))
-        s_contraste = _suavizar_banda(contraste, obj["contraste_centro_borde"], 0.16)
-        score_imagen = 0.28 * s_brillo + 0.25 * s_bstd + 0.22 * s_sat + 0.25 * s_contraste
 
-        # Subpuntaje contextual: coherencia audiovisual y ventana horaria
-        distancia_hora = min(abs(hora - obj["hora_publicacion_norm"]), 1.0 - abs(hora - obj["hora_publicacion_norm"]))
-        s_hora = float(np.exp(-0.5 * (distancia_hora / 0.15) ** 2))
-        s_coh = float(np.clip(coherencia, 0.0, 1.0))
-        score_contexto = 0.55 * s_coh + 0.45 * s_hora
+def aplicar_edicion_coherencia_visual(imagen: bytes | str | Path, tema: str = "produccion") -> bytes:
+    del tema
+    return aplicar_edicion_portada(imagen, fuerte=False)
 
-        aucs = AUC_POR_PLATAFORMA[plat]
-        pesos = {clave: max(auc - 0.5, 0.05) for clave, auc in aucs.items()}
-        suma_pesos = sum(pesos.values())
-        indice_combinado = (
-            pesos["audio"] * score_audio
-            + pesos["texto"] * score_texto
-            + pesos["imagen"] * score_imagen
-            + pesos["contexto"] * score_contexto
-        ) / suma_pesos
 
-        # Logistica calibrada para que estados deficientes oscilen en 0.25-0.60 y optimizados superen 0.72
-        logit = 5.4 * (indice_combinado - 0.62)
-        probabilidad = float(np.clip(1.0 / (1.0 + np.exp(-logit)), 0.05, 0.96))
+def _decodificar_wav_mono(audio_bytes: bytes) -> tuple[np.ndarray, int]:
+    with wave.open(io.BytesIO(audio_bytes), "rb") as lector:
+        sr = lector.getframerate()
+        n_canales = lector.getnchannels()
+        ancho = lector.getsampwidth()
+        crudo = lector.readframes(lector.getnframes())
 
-        return {
-            "probabilidad": probabilidad,
-            "score": float(100.0 * probabilidad),
-            "score_audio": float(score_audio),
-            "score_texto": float(score_texto),
-            "score_imagen": float(score_imagen),
-            "score_contexto": float(score_contexto),
-        }
+    if ancho == 2:
+        muestras = np.frombuffer(crudo, dtype=np.int16).astype(np.float32) / 32768.0
+    else:
+        muestras = np.frombuffer(crudo, dtype=np.uint8).astype(np.float32) / 128.0 - 1.0
+
+    if n_canales > 1:
+        muestras = muestras.reshape(-1, n_canales).mean(axis=1)
+    return muestras, int(sr)
+
+
+def _codificar_wav_mono(muestras: np.ndarray, sr: int = 22050) -> bytes:
+    cuantizado = (np.clip(muestras, -1.0, 1.0) * 32767.0).astype(np.int16)
+    bio = io.BytesIO()
+    with wave.open(bio, "wb") as escritor:
+        escritor.setnchannels(1)
+        escritor.setsampwidth(2)
+        escritor.setframerate(int(sr))
+        escritor.writeframes(cuantizado.tobytes())
+    return bio.getvalue()
+
+
+def aplicar_edicion_audio_silencio(audio: bytes | str | Path) -> bytes:
+    datos = _leer_bytes_fuente(audio)
+    onda, sr = _decodificar_wav_mono(datos)
+    if onda.size == 0:
+        return datos
+
+    pico = float(np.max(np.abs(onda)))
+    umbral = max(pico * 0.08, 1e-3)
+    activos = np.flatnonzero(np.abs(onda) >= umbral)
+    if activos.size > 0 and activos[0] > int(0.08 * sr):
+        recorte = max(0, int(activos[0]) - int(0.03 * sr))
+        onda = onda[recorte:]
+
+    min_muestras = int(1.2 * sr)
+    if onda.size < min_muestras:
+        repeticiones = int(np.ceil(min_muestras / max(onda.size, 1)))
+        onda = np.tile(onda, repeticiones)[:min_muestras]
+
+    return _codificar_wav_mono(onda, sr=sr)
+
+
+def aplicar_edicion_audio_volumen(audio: bytes | str | Path) -> bytes:
+    datos = _leer_bytes_fuente(audio)
+    onda, sr = _decodificar_wav_mono(datos)
+    if onda.size == 0:
+        return datos
+
+    rms = float(np.sqrt(np.mean(onda ** 2)))
+    if rms > 1e-6:
+        objetivo_rms = 0.25
+        factor = min(objetivo_rms / rms, 8.0)
+        onda = np.tanh(onda * factor * 1.1) / np.tanh(1.1)
+
+    return _codificar_wav_mono(onda, sr=sr)
+
+
+def sintetizar_texto_desde_estado(estado: np.ndarray, plataforma: str, tema: str) -> str:
+    idx = INDICES_ESTADO
+    n_palabras = int(np.clip(round(float(estado[idx["num_palabras_norm"]]) * 160.0), 3, 140))
+    gancho_ok = float(estado[idx["longitud_gancho_norm"]]) >= 0.72
+    tiene_cta = float(estado[idx["tiene_cta_texto"]]) >= 0.5
+    n_tags = int(np.clip(round(float(estado[idx["num_hashtags_norm"]]) * 10.0), 0, 8))
+
+    vocabulario = (
+        "ritmo", "mezcla", "portada", "gancho", "edicion", "formato",
+        "retencion", "audiencia", "sonido", "encuadre", "detalle", "estilo",
+        "dinamica", "pulso", "escena", "contraste", "enfoque", "cierre",
+    )
+    inicio = f"Guia practica de {tema} para mejorar resultados reales ahora" if gancho_ok else f"clip {tema}"
+    palabras = inicio.split()
+    puntero = 0
+    while len(palabras) < n_palabras:
+        palabras.append(vocabulario[(puntero + len(tema)) % len(vocabulario)])
+        puntero += 1
+    palabras = palabras[:n_palabras]
+
+    cuerpo = " ".join(palabras)
+    if tiene_cta:
+        cuerpo = f"{cuerpo}. Comenta que opinas y guarda esta referencia."
+
+    if n_tags > 0:
+        tags_pool = [f"#{plataforma}", "#musica", "#fyp", "#viral", "#creatividad", "#edicion", "#parati", "#tip"]
+        cuerpo = f"{cuerpo} " + " ".join(tags_pool[:n_tags])
+    return cuerpo.strip()
+
+
+def sintetizar_portada_desde_estado(estado: np.ndarray, semilla: int = 0) -> bytes:
+    idx = INDICES_ESTADO
+    brillo = float(np.clip(estado[idx["brillo_medio"]], 0.12, 0.88))
+    b_std = float(np.clip(estado[idx["brillo_std"]], 0.08, 0.42))
+    sat = float(np.clip(estado[idx["saturacion_media"]], 0.08, 0.85))
+    contraste = float(np.clip(estado[idx["contraste_centro_borde"]], 0.10, 0.90))
+
+    alto, ancho = 240, 320
+    rng = np.random.default_rng(1000 + int(semilla) + int(round(brillo * 100)))
+    fondo_val = int(np.clip(brillo * 210.0, 22, 210))
+    ruido = rng.normal(0.0, max(b_std * 45.0, 6.0), size=(alto, ancho, 3))
+
+    base = np.full((alto, ancho, 3), fondo_val, dtype=np.float32)
+    base[:, :, 0] *= 0.85 + 0.25 * (1.0 - sat)
+    base[:, :, 2] *= 0.85 + 0.35 * sat
+    img = np.clip(base + ruido, 10, 245).astype(np.uint8)
+
+    delta_centro = int((contraste - 0.45) * 140.0)
+    centro_bgr = (
+        int(np.clip(fondo_val + delta_centro * 0.7, 20, 245)),
+        int(np.clip(fondo_val + delta_centro * 0.9, 20, 245)),
+        int(np.clip(fondo_val + delta_centro * 1.1, 20, 245)),
+    )
+    cv2.circle(img, (ancho // 2, alto // 2), 68, centro_bgr, -1, lineType=cv2.LINE_AA)
+    cv2.putText(
+        img,
+        "PORTADA",
+        (82, alto // 2 + 8),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.75,
+        (240, 240, 245) if fondo_val < 130 else (35, 35, 45),
+        2,
+        cv2.LINE_AA,
+    )
+    ok, buf = cv2.imencode(".png", img)
+    if not ok:
+        raise RuntimeError("No se pudo codificar la portada sintetica.")
+    return buf.tobytes()
+
+
+def sintetizar_audio_desde_estado(estado: np.ndarray) -> bytes:
+    idx = INDICES_ESTADO
+    loud_norm = float(np.clip(estado[idx["loudness_norm"]], 0.10, 0.95))
+    energy = float(np.clip(estado[idx["energy"]], 0.15, 0.95))
+    dance = float(np.clip(estado[idx["danceability"]], 0.15, 0.95))
+    silencio_seg = float(np.clip(estado[idx["silencio_inicial_norm"]] * 1.6, 0.0, 1.1))
+
+    sr = 22050
+    duracion_total = 1.8
+    t = np.linspace(0.0, duracion_total, int(sr * duracion_total), endpoint=False)
+
+    frec_base = 180.0 + 110.0 * energy
+    pulso_hz = 1.8 + 1.4 * dance
+    onda = (
+        0.65 * np.sin(2.0 * np.pi * frec_base * t)
+        + 0.35 * np.sin(2.0 * np.pi * (frec_base * 1.5) * t)
+    )
+    envolvente = 0.35 + 0.65 * (np.sin(2.0 * np.pi * pulso_hz * t) > 0.0).astype(np.float32)
+    amplitud = 0.05 + 0.32 * loud_norm
+    senal = (amplitud * onda * envolvente).astype(np.float32)
+
+    n_silencio = int(round(silencio_seg * sr))
+    if 0 < n_silencio < len(senal) - int(0.4 * sr):
+        senal[:n_silencio] = 0.0
+
+    return _codificar_wav_mono(senal, sr=sr)
 
 
 class EntornoViralidadGym(gym.Env):
-    """Entorno de simulacion discreto para optimizar publicaciones paso a paso."""
+    """Entorno de optimizacion acoplado al predictor real MotorInferenciaMultimodal."""
 
     metadata = {"render_modes": []}
 
     def __init__(
         self,
         max_pasos: int = 3,
-        evaluador: EvaluadorProbabilidadViral | None = None,
+        motor: Any | None = None,
+        evaluador: Any | None = None,
         semilla: int | None = None,
         modalidades_activas: set[str] | list[str] | tuple[str, ...] | None = None,
+        penalizacion_regresion: float = 0.25,
     ):
         super().__init__()
         self.max_pasos = int(max_pasos)
-        self.evaluador = evaluador or EvaluadorProbabilidadViral()
+        self.penalizacion_regresion = float(penalizacion_regresion)
+        self.motor: Any | None = motor
+        self._evaluador_rapido: Any | None = None
+
+        if evaluador is not None:
+            if hasattr(evaluador, "predecir"):
+                self.motor = evaluador
+            elif hasattr(evaluador, "evaluar"):
+                self._evaluador_rapido = evaluador
+            else:
+                raise TypeError("El evaluador inyectado debe exponer .predecir(...) o .evaluar(...).")
+
         self.observation_space = spaces.Box(
             low=0.0,
             high=1.0,
@@ -492,9 +593,64 @@ class EntornoViralidadGym(gym.Env):
         self.modalidades_activas = modalidades_activas
         self.acciones_bloqueadas_modalidad = acciones_bloqueadas_por_modalidades(modalidades_activas)
         self.estado = np.zeros(DIM_ESTADO, dtype=np.float32)
+        self._contexto_real: dict[str, Any] = {}
+        self._cache_eval: dict[tuple[Any, ...], dict[str, float]] = {}
         self.paso_actual = 0
         self.acciones_aplicadas: set[int] = set()
         self.prob_actual = 0.5
+        self.score_actual = 50.0
+        self._ep_contador = 0
+
+    def _obtener_juez(self) -> Any:
+        if self.motor is None:
+            self.motor = obtener_motor()
+        return self.motor
+
+    def _modalidades_efectivas(self) -> set[str]:
+        if self.modalidades_activas is None:
+            return {"audio", "texto", "imagen"}
+        activas = {str(m).strip().lower() for m in self.modalidades_activas if str(m).strip()}
+        if "video" in activas:
+            activas.update({"audio", "imagen"})
+        return activas or {"texto"}
+
+    def _evaluar_contexto_actual(self) -> dict[str, float]:
+        if self._evaluador_rapido is not None:
+            res = self._evaluador_rapido.evaluar(self.estado)
+            prob = float(np.clip(res["probabilidad"], 0.0, 1.0))
+            score = float(res.get("score", 100.0 * prob))
+            return {"probabilidad": prob, "score": score}
+
+        ctx = self._contexto_real
+        plat = str(ctx.get("plataforma", _detectar_plataforma(self.estado)))
+        hora = int(ctx.get("hora_publicacion", 14))
+        texto = ctx.get("texto")
+        imagen = ctx.get("imagen")
+        audio = ctx.get("audio")
+        es_video = bool(ctx.get("es_video", False))
+
+        hash_img = hashlib.blake2b(_leer_bytes_fuente(imagen), digest_size=12).digest() if imagen is not None else None
+        hash_aud = hashlib.blake2b(_leer_bytes_fuente(audio), digest_size=12).digest() if audio is not None else None
+        clave_cache = (plat, hora, texto, hash_img, hash_aud, es_video)
+        if clave_cache in self._cache_eval:
+            return dict(self._cache_eval[clave_cache])
+
+        juez = self._obtener_juez()
+        reporte = juez.predecir(
+            plataforma=plat,
+            texto=texto,
+            hora_publicacion=hora,
+            audio=audio,
+            imagen=imagen,
+            es_video=es_video,
+        )
+        prob = float(np.clip(float(reporte["probabilidad_global"]), 0.0, 1.0))
+        score = float(reporte.get("score_global", round(100.0 * prob, 1)))
+        salida = {"probabilidad": prob, "score": score}
+        if len(self._cache_eval) >= 20000:
+            self._cache_eval.clear()
+        self._cache_eval[clave_cache] = salida
+        return dict(salida)
 
     def _muestrear_estado_inicial(self, plataforma_forzada: str | None = None) -> np.ndarray:
         plat = plataforma_forzada if plataforma_forzada in PLATAFORMAS_VALIDAS else str(
@@ -530,7 +686,6 @@ class EntornoViralidadGym(gym.Env):
         if ya_viral:
             return np.clip(estado, 0.0, 1.0)
 
-        # Degrada entre 2 y 4 frentes concretos para que las 3 intervenciones puedan llevarlo sobre 70
         idx = INDICES_ESTADO
         candidatos = [1, 2, 3, 4, 5, 6, 7]
         bloqueadas = self.acciones_bloqueadas_modalidad
@@ -553,7 +708,11 @@ class EntornoViralidadGym(gym.Env):
                 estado[idx["energy"]] = max(0.20, float(estado[idx["energy"]]) - 0.16)
             elif grupo == 4:
                 estado[idx["longitud_gancho_norm"]] = float(self._generador.uniform(0.18, 0.48))
-                estado[idx["num_palabras_norm"]] = float(self._generador.uniform(0.03, 0.12)) if plat == "youtube" else float(self._generador.uniform(0.45, 0.85))
+                estado[idx["num_palabras_norm"]] = (
+                    float(self._generador.uniform(0.03, 0.12))
+                    if plat == "youtube"
+                    else float(self._generador.uniform(0.45, 0.85))
+                )
                 estado[idx["densidad_lexica"]] = float(self._generador.uniform(0.40, 0.62))
                 estado[idx["tiene_cta_texto"]] = 0.0
             elif grupo == 5:
@@ -569,10 +728,86 @@ class EntornoViralidadGym(gym.Env):
 
         return np.clip(estado, 0.0, 1.0)
 
+    def _inicializar_contexto_real(self, options: dict | None) -> None:
+        plat = _detectar_plataforma(self.estado)
+        mods = self._modalidades_efectivas()
+        semilla_estado = int.from_bytes(
+            hashlib.blake2b(self.estado.tobytes(), digest_size=4).digest(),
+            "little",
+        )
+        tema = (
+            str(options["tema"])
+            if isinstance(options, dict) and options.get("tema")
+            else _TEMAS_MUESTRA[semilla_estado % len(_TEMAS_MUESTRA)]
+        )
+        hora_opt = options.get("hora_publicacion") if isinstance(options, dict) else None
+        hora = (
+            int(np.clip(int(hora_opt), 0, 23))
+            if hora_opt is not None
+            else int(np.clip(round(float(self.estado[INDICES_ESTADO["hora_publicacion_norm"]]) * 23.0), 0, 23))
+        )
+
+        texto = None
+        if "texto" in mods:
+            if isinstance(options, dict) and options.get("texto") is not None:
+                texto = str(options["texto"])
+            else:
+                texto = sintetizar_texto_desde_estado(self.estado, plat, tema)
+
+        imagen = None
+        if "imagen" in mods:
+            if isinstance(options, dict) and options.get("imagen") is not None:
+                imagen = _leer_bytes_fuente(options["imagen"])
+            elif self._evaluador_rapido is None:
+                imagen = sintetizar_portada_desde_estado(self.estado, semilla=semilla_estado % 10000)
+
+        audio = None
+        if "audio" in mods:
+            if isinstance(options, dict) and options.get("audio") is not None:
+                audio = _leer_bytes_fuente(options["audio"])
+            elif self._evaluador_rapido is None:
+                audio = sintetizar_audio_desde_estado(self.estado)
+
+        es_video = bool(
+            (isinstance(options, dict) and options.get("es_video"))
+            or (
+                self.modalidades_activas is not None
+                and "video" in {str(m).strip().lower() for m in self.modalidades_activas}
+            )
+        )
+        self._contexto_real = {
+            "plataforma": plat,
+            "hora_publicacion": hora,
+            "tema": tema,
+            "texto": texto,
+            "imagen": imagen,
+            "audio": audio,
+            "es_video": es_video,
+        }
+
+    def clonar_instantanea(self) -> dict[str, Any]:
+        return {
+            "estado": self.estado.copy(),
+            "contexto_real": dict(self._contexto_real),
+            "paso_actual": self.paso_actual,
+            "acciones_aplicadas": set(self.acciones_aplicadas),
+            "prob_actual": self.prob_actual,
+            "score_actual": self.score_actual,
+        }
+
+    def restaurar_instantanea(self, instantanea: dict[str, Any]) -> None:
+        self.estado = instantanea["estado"].copy()
+        self._contexto_real = dict(instantanea["contexto_real"])
+        self.paso_actual = int(instantanea["paso_actual"])
+        self.acciones_aplicadas = set(instantanea["acciones_aplicadas"])
+        self.prob_actual = float(instantanea["prob_actual"])
+        self.score_actual = float(instantanea["score_actual"])
+
     def reset(self, *, seed: int | None = None, options: dict | None = None) -> tuple[np.ndarray, dict]:
         if seed is not None:
             self._generador = np.random.default_rng(seed)
 
+        self._ep_contador += 1
         plataforma_opt = options.get("plataforma") if isinstance(options, dict) else None
         estado_opt = options.get("estado_inicial") if isinstance(options, dict) else None
 
@@ -591,15 +826,17 @@ class EntornoViralidadGym(gym.Env):
         else:
             self.estado = self._muestrear_estado_inicial(plataforma_forzada=plataforma_opt)
 
+        self._inicializar_contexto_real(options)
         self.paso_actual = 0
         self.acciones_aplicadas = set()
-        eval_inicial = self.evaluador.evaluar(self.estado)
+        eval_inicial = self._evaluar_contexto_actual()
         self.prob_actual = eval_inicial["probabilidad"]
+        self.score_actual = eval_inicial["score"]
 
         info = {
             "plataforma": _detectar_plataforma(self.estado),
-            "probabilidad_actual": eval_inicial["probabilidad"],
-            "score_actual": eval_inicial["score"],
+            "probabilidad_actual": self.prob_actual,
+            "score_actual": self.score_actual,
             "modalidades_activas": sorted(self.modalidades_activas) if self.modalidades_activas is not None else None,
             "acciones_bloqueadas": sorted(self.acciones_bloqueadas_modalidad),
             "paso": 0,
@@ -611,29 +848,44 @@ class EntornoViralidadGym(gym.Env):
         plat = _detectar_plataforma(nuevo)
         obj = OBJETIVOS_PLATAFORMA[plat]
         idx = INDICES_ESTADO
+        ctx = self._contexto_real
 
         if accion == 1:
-            nuevo[idx["hora_publicacion_norm"]] = obj["hora_publicacion_norm"]
+            hora_opt = aplicar_edicion_hora(plat)
+            ctx["hora_publicacion"] = hora_opt
+            nuevo[idx["hora_publicacion_norm"]] = float(hora_opt) / 23.0
         elif accion == 2:
+            if ctx.get("audio") is not None:
+                ctx["audio"] = aplicar_edicion_audio_silencio(ctx["audio"])
             nuevo[idx["silencio_inicial_norm"]] = min(float(nuevo[idx["silencio_inicial_norm"]]), 0.04)
             nuevo[idx["energy"]] = 0.65 * float(nuevo[idx["energy"]]) + 0.35 * obj["energy"]
             nuevo[idx["danceability"]] = 0.75 * float(nuevo[idx["danceability"]]) + 0.25 * obj["danceability"]
         elif accion == 3:
+            if ctx.get("audio") is not None:
+                ctx["audio"] = aplicar_edicion_audio_volumen(ctx["audio"])
             nuevo[idx["loudness_norm"]] = 0.15 * float(nuevo[idx["loudness_norm"]]) + 0.85 * obj["loudness_norm"]
             nuevo[idx["energy"]] = 0.50 * float(nuevo[idx["energy"]]) + 0.50 * obj["energy"]
         elif accion == 4:
+            if ctx.get("texto") is not None:
+                ctx["texto"] = aplicar_edicion_texto(ctx["texto"], plat, str(ctx.get("tema", "contenido")))
             nuevo[idx["longitud_gancho_norm"]] = max(float(nuevo[idx["longitud_gancho_norm"]]), obj["longitud_gancho_norm"])
             nuevo[idx["num_palabras_norm"]] = 0.20 * float(nuevo[idx["num_palabras_norm"]]) + 0.80 * obj["num_palabras_norm"]
             nuevo[idx["densidad_lexica"]] = 0.35 * float(nuevo[idx["densidad_lexica"]]) + 0.65 * obj["densidad_lexica"]
             nuevo[idx["tiene_cta_texto"]] = 1.0
         elif accion == 5:
+            if ctx.get("texto") is not None:
+                ctx["texto"] = aplicar_edicion_hashtags(ctx["texto"], plat)
             nuevo[idx["num_hashtags_norm"]] = obj["num_hashtags_norm"]
         elif accion == 6:
+            if ctx.get("imagen") is not None:
+                ctx["imagen"] = aplicar_edicion_portada(ctx["imagen"], fuerte=True)
             nuevo[idx["brillo_medio"]] = 0.15 * float(nuevo[idx["brillo_medio"]]) + 0.85 * obj["brillo_medio"]
             nuevo[idx["brillo_std"]] = 0.15 * float(nuevo[idx["brillo_std"]]) + 0.85 * obj["brillo_std"]
             nuevo[idx["saturacion_media"]] = 0.20 * float(nuevo[idx["saturacion_media"]]) + 0.80 * obj["saturacion_media"]
             nuevo[idx["contraste_centro_borde"]] = 0.45 * float(nuevo[idx["contraste_centro_borde"]]) + 0.55 * obj["contraste_centro_borde"]
         elif accion == 7:
+            if ctx.get("imagen") is not None:
+                ctx["imagen"] = aplicar_edicion_coherencia_visual(ctx["imagen"], str(ctx.get("tema", "contenido")))
             nuevo[idx["coherencia_multimodal"]] = max(float(nuevo[idx["coherencia_multimodal"]]), obj["coherencia_multimodal"])
             nuevo[idx["contraste_centro_borde"]] = 0.40 * float(nuevo[idx["contraste_centro_borde"]]) + 0.60 * obj["contraste_centro_borde"]
 
@@ -645,43 +897,54 @@ class EntornoViralidadGym(gym.Env):
             raise ValueError(f"Accion fuera de rango: {id_accion}. Se esperaba entre 0 y {NUM_ACCIONES - 1}.")
 
         prob_antes = self.prob_actual
-        score_antes = 100.0 * prob_antes
+        score_antes = self.score_actual
 
         terminado = False
         es_redundante = False
         es_bloqueada = False
+        es_regresion = False
+        verificador_ok = False
         bono_alto = 0.0
 
         if id_accion in self.acciones_bloqueadas_modalidad:
             prob_despues = prob_antes
             score_despues = score_antes
-            delta_p = 0.0
+            delta_real = 0.0
             es_redundante = True
             es_bloqueada = True
-            recompensa = -0.10
+            recompensa = -0.25
         elif id_accion == 0:
             terminado = True
             prob_despues = prob_antes
             score_despues = score_antes
-            delta_p = 0.0
-            recompensa = 0.05 if score_antes > 70.0 else -0.02
+            delta_real = 0.0
+            verificador_ok = score_antes > 70.0
+            recompensa = 0.08 if score_antes > 70.0 else -0.02
         else:
             es_repetida = id_accion in self.acciones_aplicadas
             self.estado = self._aplicar_intervencion(self.estado, id_accion)
-            eval_despues = self.evaluador.evaluar(self.estado)
-            prob_despues = eval_despues["probabilidad"]
-            score_despues = eval_despues["score"]
-            delta_p = prob_despues - prob_antes
+            eval_despues = self._evaluar_contexto_actual()
+            prob_despues = float(eval_despues["probabilidad"])
+            score_despues = float(eval_despues["score"])
+            delta_real = prob_despues - prob_antes
 
-            if score_antes <= 70.0 and score_despues > 70.0:
-                bono_alto = 1.0
+            verificador_ok = (delta_real > 1e-6) and (not es_repetida)
+            es_regresion = delta_real < -1e-6
+            es_redundante = es_repetida or (not es_regresion and delta_real <= 1e-6)
 
-            es_redundante = es_repetida or (delta_p <= 1e-4)
-            penalizacion_redundante = -0.05 if es_redundante else 0.0
-            recompensa = float(delta_p + bono_alto - 0.02 + penalizacion_redundante)
+            if es_regresion:
+                recompensa = float(2.0 * delta_real - self.penalizacion_regresion - 0.02)
+            elif es_redundante:
+                recompensa = -0.10
+            else:
+                if score_antes <= 70.0 and score_despues > 70.0:
+                    bono_alto = 0.8
+                recompensa = float(4.0 * delta_real + bono_alto - 0.02)
+
             self.acciones_aplicadas.add(id_accion)
 
         self.prob_actual = prob_despues
+        self.score_actual = score_despues
         self.paso_actual += 1
         truncado = (self.paso_actual >= self.max_pasos) and not terminado
 
@@ -692,9 +955,12 @@ class EntornoViralidadGym(gym.Env):
             "prob_despues": prob_despues,
             "score_antes": score_antes,
             "score_despues": score_despues,
-            "delta_p": delta_p,
+            "delta_p": delta_real,
+            "delta_real": delta_real,
             "delta_score": score_despues - score_antes,
             "bono_alto": bono_alto,
+            "verificador_delta_real": verificador_ok,
+            "es_regresion": es_regresion,
             "es_redundante": es_redundante,
             "es_bloqueada": es_bloqueada,
             "paso": self.paso_actual,

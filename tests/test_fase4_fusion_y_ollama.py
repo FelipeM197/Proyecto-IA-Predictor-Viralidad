@@ -1491,7 +1491,7 @@ def test_generar_y_validar_descripcion_elige_mejor_candidato(
     assert res["mejora_verificada"] is True
     assert "#" not in str(res["descripcion_optimizada"])
 
-    # Si ningun candidato supera al original, conserva el de mayor score proyectado
+    # Si ningun candidato supera al original, conserva el texto original para evitar retrocesos
     class MotorSiempreAltoOriginal:
         def predecir(self, plataforma: str = "tiktok", texto: str | None = None, hora_publicacion: int = 18):
             txt = str(texto or "")
@@ -1540,10 +1540,14 @@ def test_generar_y_validar_descripcion_elige_mejor_candidato(
     )
     assert res_sin_mejora["intentos_realizados"] == 2
     assert res_sin_mejora["score_texto_actual"] == 78.0
-    assert res_sin_mejora["score_texto_proyectado"] == 52.0
-    assert res_sin_mejora["delta_score_texto"] == -26.0
+    assert res_sin_mejora["score_texto_proyectado"] == 78.0
+    assert res_sin_mejora["delta_score_texto"] == 0.0
     assert res_sin_mejora["mejora_verificada"] is False
-    assert "Titulo candidato 2" in str(res_sin_mejora["titulo_o_gancho"])
+    assert res_sin_mejora["original_supera_candidatos"] is True
+    assert res_sin_mejora["texto_conservado_original"] is True
+    assert res_sin_mejora["score_mejor_candidato_descartado"] == 52.0
+    assert res_sin_mejora["titulo_o_gancho"] == "Texto original muy fuerte"
+    assert res_sin_mejora["descripcion_optimizada"] == "Texto original muy fuerte"
 
     # Salida temprana en el primer intento si ya mejora la nota
     intento_rapido = 0
@@ -1580,6 +1584,20 @@ def test_generar_y_validar_descripcion_elige_mejor_candidato(
     assert res_rapido["intentos_realizados"] == 1
     assert res_rapido["mejora_verificada"] is True
     assert res_rapido["delta_score_texto"] == 18.0
+
+
+def test_guias_plataforma_instagram_y_tiktok() -> None:
+    from src.inferencia.asesor_ollama import _GUIAS_PLATAFORMA_COPY
+
+    guia_ig = _GUIAS_PLATAFORMA_COPY["instagram"].lower()
+    assert "1-2 lineas" in guia_ig
+    assert "10-22 palabras" in guia_ig
+    assert "1 a 3 hashtags" in guia_ig
+    assert "densidad lexica" in guia_ig
+
+    guia_tt = _GUIAS_PLATAFORMA_COPY["tiktok"].lower()
+    assert "gancho directo" in guia_tt
+    assert "sin relleno" in guia_tt
 
 
 

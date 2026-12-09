@@ -1,17 +1,17 @@
 # Reporte de Auditoria Contrafactual Round-Trip
 
-- Fecha de ejecucion: 2026-12-06T05:27:57Z
-- Ollama activo durante la auditoria: True (modelo: llama3.2:3b)
+- Fecha de ejecucion: 2026-12-09T04:57:33Z
+- Ollama activo durante la auditoria: True (modelo: qwen3.5:4b)
 
 ## 1. Modalidad Texto (muestras reales de test con score < 50)
 
 | Plataforma | Muestras | Mejora Baseline (%) | Delta Medio Baseline | Mejora Generate-and-Score (%) | Sin Retroceso (%) | Delta Medio Validado | Causas de Caida Detectadas |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| youtube | 2 | 50.0% | +13.75 | 50.0% | 50.0% | -4.95 | num_hashtags:exceso (1), num_caracteres:deficit (1), ratio_mayusculas:deficit (1), num_signos_pregunta:exceso (1), num_palabras:deficit (1), longitud_gancho_50:deficit (1) |
-| tiktok | 2 | 50.0% | -11.30 | 50.0% | 50.0% | -10.55 | num_palabras:exceso (1), num_caracteres:exceso (1), densidad_lexica:deficit (1), num_signos_pregunta:exceso (1) |
-| instagram | 2 | 0.0% | -12.75 | 50.0% | 50.0% | -2.05 | densidad_lexica:deficit (2), num_palabras:exceso (2), num_caracteres:exceso (2), ratio_mayusculas:exceso (1), num_signos_pregunta:exceso (1) |
+| youtube | 8 | 75.0% | +6.36 | 100.0% | 100.0% | +7.09 | densidad_lexica:exceso (2), ratio_mayusculas:deficit (2), num_signos_pregunta:exceso (2), num_palabras:deficit (2), longitud_gancho_50:deficit (2), num_caracteres:deficit (1) |
+| tiktok | 8 | 25.0% | -5.24 | 100.0% | 100.0% | +10.16 | cambio_semantico_embedding (6) |
+| instagram | 8 | 25.0% | -3.84 | 75.0% | 100.0% | +2.65 | cambio_semantico_embedding (5), ratio_mayusculas:exceso (1), num_palabras:exceso (1) |
 
-Global Texto: Baseline 33.3% mejora (delta medio -3.43) vs Bucle Generate-and-Score 50.0% mejora (delta medio -5.85).
+Global Texto: Baseline 41.7% mejora (delta medio -0.90) vs Bucle Generate-and-Score 91.7% mejora (Sin Retroceso 100.0%, delta medio +6.63).
 
 ## 2. Modalidad Audio (perturbaciones DSP reales)
 
