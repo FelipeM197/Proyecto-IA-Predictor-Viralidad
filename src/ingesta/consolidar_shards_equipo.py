@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import argparse
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import re
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import numpy as np
 import pandas as pd
@@ -31,13 +32,38 @@ COLUMNAS_OBLIGATORIAS = [
     "phash",
 ]
 
+ZONAS_IANA_POR_PAIS = {
+    "ES": "Europe/Madrid",
+    "MX": "America/Mexico_City",
+    "CR": "America/Costa_Rica",
+    "CO": "America/Bogota",
+    "EC": "America/Guayaquil",
+    "PE": "America/Lima",
+    "VE": "America/Caracas",
+    "CL": "America/Santiago",
+    "AR": "America/Argentina/Buenos_Aires",
+    "UY": "America/Montevideo",
+}
+
+DESFASES_RESPALDO_PAIS = {
+    "MX": -6,
+    "CR": -6,
+    "CO": -5,
+    "EC": -5,
+    "PE": -5,
+    "VE": -4,
+    "CL": -3,
+    "AR": -3,
+    "UY": -3,
+}
+
 PALABRAS_ES = {
     "de", "la", "que", "el", "en", "y", "a", "los", "del", "se", "las", "por",
     "un", "para", "con", "no", "una", "su", "al", "lo", "como", "mas", "pero",
     "sus", "le", "ya", "o", "este", "si", "porque", "esta", "entre", "cuando",
     "muy", "sin", "sobre", "tambien", "me", "hasta", "hay", "donde", "quien",
     "desde", "todo", "nos", "durante", "todos", "uno", "les", "ni", "contra",
-    "hoy", "tutorial", "como", "codigo", "paisaje", "viaje", "foto", "nuevo",
+    "hoy", "tutorial", "codigo", "paisaje", "viaje", "foto", "nuevo",
 }
 PALABRAS_EN = {
     "the", "be", "to", "of", "and", "a", "in", "that", "have", "i", "it", "for",
@@ -49,6 +75,35 @@ PALABRAS_EN = {
 }
 PATRON_ACENTOS_ES = re.compile(r"[áéíóúüñ¿¡ÁÉÍÓÚÜÑ]")
 PATRON_TOKENS = re.compile(r"[a-zA-ZáéíóúüñÁÉÍÓÚÜÑ]+")
+
+
+def _ultimo_domingo_utc(anio: int, mes: int) -> datetime:
+    inicio_siguiente = datetime(anio, mes + 1, 1, 1, 0, tzinfo=timezone.utc)
+    dia = inicio_siguiente - timedelta(days=1)
+    while dia.weekday() != 6:
+        dia -= timedelta(days=1)
+    return dia
+
+
+def _resolver_zona_pais(codigo_pais: str, instante_utc: pd.Timestamp, desfase_defecto: int) -> timezone | ZoneInfo:
+    pais = codigo_pais.strip().upper()
+    nombre_iana = ZONAS_IANA_POR_PAIS.get(pais)
+    if nombre_iana:
+        try:
+            return ZoneInfo(nombre_iana)
+        except ZoneInfoNotFoundError:
+            pass
+
+    # Respaldo para Windows sin paquete tzdata: aplica horario de verano europeo (CEST UTC+2 / CET UTC+1) en Espana.
+    if pais == "ES":
+        dt_utc = instante_utc.to_pydatetime()
+        inicio_verano = _ultimo_domingo_utc(dt_utc.year, 3)
+        fin_verano = _ultimo_domingo_utc(dt_utc.year, 10)
+        horas_es = 2 if inicio_verano <= dt_utc < fin_verano else 1
+        return timezone(timedelta(hours=horas_es))
+
+    horas = DESFASES_RESPALDO_PAIS.get(pais, desfase_defecto)
+    return timezone(timedelta(hours=horas))
 
 
 def validar_esquema_shard(df: pd.DataFrame, origen: str = "") -> pd.DataFrame:
@@ -67,39 +122,80 @@ def validar_esquema_shard(df: pd.DataFrame, origen: str = "") -> pd.DataFrame:
         raise ValueError(f"Plataformas no soportadas en shard ({origen}): {sorted(invalidas)}.")
 
     df_val["plataforma"] = df_val["plataforma"].astype(str).str.strip().str.lower()
+    autor_limpio = df_val["autor_id"].astype("object").fillna("").astype(str).str.strip()
+    if "creador_id" not in df_val.columns:
+        df_val["creador_id"] = autor_limpio.str.lower()
+    else:
+        creador_limpio = df_val["creador_id"].astype("object").fillna("").astype(str).str.strip()
+        df_val["creador_id"] = creador_limpio.where(creador_limpio != "", autor_limpio.str.lower())
+    if "pais_creador" not in df_val.columns:
+        df_val["pais_creador"] = ""
+    if "duracion_sec" not in df_val.columns:
+        df_val["duracion_sec"] = np.nan
+    if "es_short" not in df_val.columns:
+        df_val["es_short"] = False
+    if "miniatura_webp_bytes" not in df_val.columns:
+        df_val["miniatura_webp_bytes"] = None
+
     for col in COLUMNAS_VISUALES_19:
         if col not in df_val.columns:
             df_val[col] = np.nan
     return df_val
 
 
-def convertir_utc_a_local(serie_utc: pd.Series, desfase_horas: int = -5) -> pd.DataFrame:
-    zona_local = timezone(timedelta(hours=desfase_horas))
+def convertir_utc_a_local(
+    serie_utc: pd.Series,
+    desfase_horas: int = -5,
+    paises: pd.Series | None = None,
+) -> pd.DataFrame:
+    zona_defecto = timezone(timedelta(hours=desfase_horas))
+    paises_alineados = (
+        paises.reindex(serie_utc.index).astype("object").fillna("").astype(str)
+        if paises is not None
+        else pd.Series("", index=serie_utc.index, dtype=object)
+    )
 
-    def _convertir_valor(valor: object) -> pd.Timestamp | pd.NaT.__class__:
+    fechas_iso: list[str] = []
+    horas_loc: list[int | pd._libs.missing.NAType] = []
+    dias_sem: list[int | pd._libs.missing.NAType] = []
+
+    for idx, valor in serie_utc.items():
         if valor is None or (isinstance(valor, float) and np.isnan(valor)):
-            return pd.NaT
+            fechas_iso.append("")
+            horas_loc.append(pd.NA)
+            dias_sem.append(pd.NA)
+            continue
+
         texto = str(valor).strip()
         if not texto:
-            return pd.NaT
+            fechas_iso.append("")
+            horas_loc.append(pd.NA)
+            dias_sem.append(pd.NA)
+            continue
+
         if texto.replace(".", "", 1).isdigit():
             ts = pd.to_datetime(float(texto), unit="s", utc=True, errors="coerce")
         else:
             ts = pd.to_datetime(texto, utc=True, errors="coerce")
-        if pd.isna(ts):
-            return pd.NaT
-        return ts.tz_convert(zona_local)
 
-    convertidos = serie_utc.map(_convertir_valor)
-    fecha_local = convertidos.map(lambda x: x.isoformat() if pd.notna(x) else "")
-    hora_local = convertidos.map(lambda x: int(x.hour) if pd.notna(x) else pd.NA).astype("Int64")
-    dia_semana = convertidos.map(lambda x: int(x.weekday()) if pd.notna(x) else pd.NA).astype("Int64")
+        if pd.isna(ts):
+            fechas_iso.append("")
+            horas_loc.append(pd.NA)
+            dias_sem.append(pd.NA)
+            continue
+
+        cod_pais = str(paises_alineados.loc[idx]).strip()
+        zona = _resolver_zona_pais(cod_pais, ts, desfase_horas) if cod_pais else zona_defecto
+        convertido = ts.tz_convert(zona)
+        fechas_iso.append(convertido.isoformat())
+        horas_loc.append(int(convertido.hour))
+        dias_sem.append(int(convertido.weekday()))
 
     return pd.DataFrame(
         {
-            "fecha_local": fecha_local,
-            "hora_local": hora_local,
-            "dia_semana_local": dia_semana,
+            "fecha_local": pd.Series(fechas_iso, index=serie_utc.index, dtype=object),
+            "hora_local": pd.Series(horas_loc, index=serie_utc.index, dtype="Int64"),
+            "dia_semana_local": pd.Series(dias_sem, index=serie_utc.index, dtype="Int64"),
         },
         index=serie_utc.index,
     )
@@ -144,7 +240,7 @@ def deduplicar_publicaciones(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, 
     eliminados_id = antes_id - len(trabajo)
 
     # Preservar filas sin phash para no colapsar publicaciones cuya miniatura fallo al descargar.
-    phash_limpio = trabajo["phash"].fillna("").astype(str).str.strip()
+    phash_limpio = trabajo["phash"].astype("object").fillna("").astype(str).str.strip()
     tiene_phash = phash_limpio != ""
     con_phash = trabajo[tiene_phash].copy()
     con_phash["_phash_norm"] = phash_limpio[tiene_phash]
@@ -184,9 +280,12 @@ def generar_reporte_cobertura(
             "conteo_por_categoria": {},
             "conteo_por_lote": {},
             "creadores_unicos_total": 0,
+            "creadores_canonicos_unicos": 0,
             "creadores_unicos_por_plataforma": {},
             "porcentaje_con_seguidores": 0.0,
             "porcentaje_con_seguidores_por_plataforma": {},
+            "porcentaje_con_miniatura_bytes": 0.0,
+            "conteo_shorts_video": 0,
         }
 
     seguidores_num = pd.to_numeric(df["seguidores"], errors="coerce")
@@ -204,6 +303,24 @@ def generar_reporte_cobertura(
 
     creadores_total = int(
         df["autor_id"].dropna().astype(str).str.strip().replace("", pd.NA).dropna().nunique()
+    )
+    col_canon = "creador_id" if "creador_id" in df.columns else "autor_id"
+    creadores_canonicos = int(
+        df[col_canon].dropna().astype(str).str.strip().replace("", pd.NA).dropna().nunique()
+    )
+
+    if "miniatura_webp_bytes" in df.columns:
+        con_mini = int(
+            df["miniatura_webp_bytes"].map(lambda b: isinstance(b, (bytes, bytearray)) and len(b) > 0).sum()
+        )
+        pct_mini = round((con_mini / total) * 100.0, 2)
+    else:
+        pct_mini = 0.0
+
+    conteo_shorts = (
+        int(df["es_short"].astype("object").fillna(False).astype(bool).sum())
+        if "es_short" in df.columns
+        else 0
     )
 
     return {
@@ -223,9 +340,12 @@ def generar_reporte_cobertura(
             str(k): int(v) for k, v in df["lote"].value_counts().to_dict().items()
         },
         "creadores_unicos_total": creadores_total,
+        "creadores_canonicos_unicos": creadores_canonicos,
         "creadores_unicos_por_plataforma": creadores_por_plat,
         "porcentaje_con_seguidores": round((float(tiene_seguidores.sum()) / total) * 100.0, 2),
         "porcentaje_con_seguidores_por_plataforma": pct_seg_por_plat,
+        "porcentaje_con_miniatura_bytes": pct_mini,
+        "conteo_shorts_video": conteo_shorts,
     }
 
 
@@ -253,7 +373,12 @@ def consolidar_shards(
         raise FileNotFoundError(f"No hay shards validos para consolidar en {dir_entrada}.")
 
     df_total = pd.concat(marcos, ignore_index=True)
-    tiempos_locales = convertir_utc_a_local(df_total["fecha_utc"], desfase_horas=desfase_utc)
+    serie_paises = df_total["pais_creador"] if "pais_creador" in df_total.columns else None
+    tiempos_locales = convertir_utc_a_local(
+        df_total["fecha_utc"],
+        desfase_horas=desfase_utc,
+        paises=serie_paises,
+    )
     df_total["fecha_local"] = tiempos_locales["fecha_local"]
     df_total["hora_local"] = tiempos_locales["hora_local"]
     df_total["dia_semana_local"] = tiempos_locales["dia_semana_local"]
@@ -298,7 +423,12 @@ def construir_parser() -> argparse.ArgumentParser:
         default=settings.DATOS_PROCESADOS_DIR / "reporte_cobertura_equipo.json",
         help="Ruta del reporte JSON de cobertura.",
     )
-    parser.add_argument("--desfase-utc", type=int, default=-5)
+    parser.add_argument(
+        "--desfase-utc",
+        type=int,
+        default=-5,
+        help="Desfase horario por defecto cuando la fila no especifica pais_creador.",
+    )
     return parser
 
 
@@ -310,8 +440,12 @@ def main() -> None:
         ruta_reporte=args.reporte,
         desfase_utc=args.desfase_utc,
     )
-    print(f"Consolidado completado: {reporte['total_publicaciones']} publicaciones.")
-    print(f"Reporte guardado en: {args.reporte}")
+    print(
+        f"Consolidacion completada: {reporte['total_publicaciones']} publicaciones | "
+        f"Creadores canonicos: {reporte['creadores_canonicos_unicos']} | "
+        f"Con seguidores: {reporte['porcentaje_con_seguidores']}% | "
+        f"Con miniatura embebida: {reporte['porcentaje_con_miniatura_bytes']}%"
+    )
 
 
 if __name__ == "__main__":

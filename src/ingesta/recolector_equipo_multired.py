@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -13,6 +14,7 @@ import tempfile
 import time
 from typing import Callable
 
+import cv2
 import numpy as np
 import pandas as pd
 import requests
@@ -29,12 +31,18 @@ registro = configurar_registro("ingesta.recolector_equipo")
 RUTA_SEMILLAS_DEFECTO = settings.BASE_DIR / "config" / "semillas_creadores.json"
 DIR_SALIDA_EQUIPO = settings.DATOS_PROCESADOS_DIR / "equipo"
 URL_API_YOUTUBE = "https://www.googleapis.com/youtube/v3"
+PATRON_DURACION_ISO = re.compile(
+    r"^PT(?:(?P<horas>\d+)H)?(?:(?P<minutos>\d+)M)?(?:(?P<segundos>\d+)S)?$",
+    re.IGNORECASE,
+)
 
 COLUMNAS_BASE_SALIDA = [
     "id_publicacion",
     "plataforma",
     "lote",
     "categoria",
+    "creador_id",
+    "pais_creador",
     "autor_id",
     "autor_nombre",
     "seguidores",
@@ -43,14 +51,18 @@ COLUMNAS_BASE_SALIDA = [
     "descripcion",
     "texto_principal",
     "fecha_utc",
+    "duracion_sec",
+    "es_short",
     "vistas",
     "likes",
     "comentarios",
     "compartidos",
+    "guardados",
     "tipo_medio",
     "url_publicacion",
     "url_imagen",
     "phash",
+    "miniatura_webp_bytes",
     "audio_5s_extraido",
     "transcripcion_5s",
 ]
@@ -59,19 +71,47 @@ COLUMNAS_ESQUEMA_EQUIPO = COLUMNAS_BASE_SALIDA + list(COLUMNAS_VISUALES_19)
 DescargadorBytes = Callable[[str], bytes | None]
 
 
-def _entero_seguro(valor: object) -> float:
+def _numero_seguro(valor: object) -> float:
     if valor is None or valor == "":
         return float("nan")
     try:
-        return float(int(float(str(valor))))
+        num = float(str(valor))
+        return num if np.isfinite(num) else float("nan")
     except (TypeError, ValueError):
         return float("nan")
+
+
+def _entero_seguro(valor: object) -> float:
+    num = _numero_seguro(valor)
+    if np.isnan(num):
+        return float("nan")
+    return float(int(num))
 
 
 def _texto_limpio(valor: object) -> str:
     if valor is None:
         return ""
     return " ".join(str(valor).split()).strip()
+
+
+def _slug_creador(valor: object) -> str:
+    limpio = _texto_limpio(valor).lstrip("@").lower()
+    return re.sub(r"[^a-z0-9_.-]+", "_", limpio).strip("_")
+
+
+def _parsear_duracion_iso8601(duracion_iso: object) -> float:
+    if duracion_iso is None:
+        return float("nan")
+    texto = str(duracion_iso).strip().upper()
+    if not texto:
+        return float("nan")
+    coincidencia = PATRON_DURACION_ISO.match(texto)
+    if not coincidencia:
+        return float("nan")
+    horas = int(coincidencia.group("horas") or 0)
+    minutos = int(coincidencia.group("minutos") or 0)
+    segundos = int(coincidencia.group("segundos") or 0)
+    return float(horas * 3600 + minutos * 60 + segundos)
 
 
 def _fecha_iso_utc(valor: object) -> str:
@@ -101,6 +141,8 @@ def _plantilla_registro() -> dict[str, object]:
         "plataforma": "",
         "lote": "",
         "categoria": "",
+        "creador_id": "",
+        "pais_creador": "",
         "autor_id": "",
         "autor_nombre": "",
         "seguidores": float("nan"),
@@ -109,20 +151,35 @@ def _plantilla_registro() -> dict[str, object]:
         "descripcion": "",
         "texto_principal": "",
         "fecha_utc": "",
+        "duracion_sec": float("nan"),
+        "es_short": False,
         "vistas": float("nan"),
         "likes": float("nan"),
         "comentarios": float("nan"),
         "compartidos": float("nan"),
+        "guardados": float("nan"),
         "tipo_medio": "",
         "url_publicacion": "",
         "url_imagen": "",
         "phash": None,
+        "miniatura_webp_bytes": None,
         "audio_5s_extraido": False,
         "transcripcion_5s": "",
     }
     for col in COLUMNAS_VISUALES_19:
         fila[col] = float("nan")
     return fila
+
+
+def _codificar_miniatura_compacta(img_bgr_224: np.ndarray) -> bytes | None:
+    # Persistir la miniatura 224x224 en WebP (~7 KB) evita depender de URLs firmadas que caducan en 24-72h.
+    ok, buf = cv2.imencode(".webp", img_bgr_224, [int(cv2.IMWRITE_WEBP_QUALITY), 80])
+    if ok and buf is not None and len(buf) > 0:
+        return bytes(buf)
+    ok_jpg, buf_jpg = cv2.imencode(".jpg", img_bgr_224, [int(cv2.IMWRITE_JPEG_QUALITY), 82])
+    if ok_jpg and buf_jpg is not None and len(buf_jpg) > 0:
+        return bytes(buf_jpg)
+    return None
 
 
 def cargar_lote_semillas(ruta_semillas: Path, nombre_lote: str) -> tuple[dict, dict]:
@@ -141,14 +198,17 @@ def normalizar_video_youtube(
     info_canal: dict,
     lote: str,
     categoria: str,
+    creador_id: str = "",
+    pais_creador: str = "",
 ) -> dict[str, object]:
     snippet = video_json.get("snippet", {})
     estadisticas = video_json.get("statistics", {})
+    detalles = video_json.get("contentDetails", {})
     video_id = str(video_json.get("id", "")).strip()
     titulo = _texto_limpio(snippet.get("title", ""))
     descripcion = _texto_limpio(snippet.get("description", ""))
 
-    # Los tags ocultos de YouTube sesgan el texto visible; solo usamos titulo y descripcion publica.
+    # Los tags ocultos de la API sesgan el texto visible; solo usamos titulo y descripcion publica.
     texto_principal = titulo if not descripcion else f"{titulo}. {descripcion}".strip()
 
     miniaturas = snippet.get("thumbnails", {})
@@ -160,7 +220,15 @@ def normalizar_video_youtube(
             break
 
     canal_id = str(snippet.get("channelId") or info_canal.get("channel_id") or "").strip()
+    autor_nombre = _texto_limpio(snippet.get("channelTitle") or info_canal.get("title", ""))
     seguidores = _entero_seguro(info_canal.get("subscriberCount"))
+    duracion_sec = _parsear_duracion_iso8601(detalles.get("duration"))
+    es_short = bool(np.isfinite(duracion_sec) and 0.0 < duracion_sec <= 65.0)
+    url_pub = (
+        f"https://www.youtube.com/shorts/{video_id}"
+        if (video_id and es_short)
+        else (f"https://www.youtube.com/watch?v={video_id}" if video_id else "")
+    )
 
     fila = _plantilla_registro()
     fila.update(
@@ -169,20 +237,25 @@ def normalizar_video_youtube(
             "plataforma": "youtube",
             "lote": lote,
             "categoria": categoria,
+            "creador_id": _slug_creador(creador_id) or _slug_creador(canal_id) or _slug_creador(autor_nombre),
+            "pais_creador": str(pais_creador or "").strip().upper(),
             "autor_id": canal_id,
-            "autor_nombre": _texto_limpio(snippet.get("channelTitle") or info_canal.get("title", "")),
+            "autor_nombre": autor_nombre,
             "seguidores": seguidores,
             "categoria_id": str(snippet.get("categoryId", "")).strip(),
             "titulo": titulo,
             "descripcion": descripcion,
             "texto_principal": texto_principal,
             "fecha_utc": _fecha_iso_utc(snippet.get("publishedAt", "")),
+            "duracion_sec": duracion_sec,
+            "es_short": es_short,
             "vistas": _entero_seguro(estadisticas.get("viewCount")),
             "likes": _entero_seguro(estadisticas.get("likeCount")),
             "comentarios": _entero_seguro(estadisticas.get("commentCount")),
             "compartidos": float("nan"),
+            "guardados": float("nan"),
             "tipo_medio": "video",
-            "url_publicacion": f"https://www.youtube.com/watch?v={video_id}" if video_id else "",
+            "url_publicacion": url_pub,
             "url_imagen": url_imagen,
         }
     )
@@ -193,6 +266,8 @@ def normalizar_video_tiktok(
     registro_json: dict,
     lote: str,
     categoria: str,
+    creador_id: str = "",
+    pais_creador: str = "",
 ) -> dict[str, object]:
     video_id = str(registro_json.get("id", "")).strip()
     titulo = _texto_limpio(registro_json.get("title", ""))
@@ -212,6 +287,14 @@ def normalizar_video_tiktok(
         or registro_json.get("uploader")
         or ""
     ).strip()
+    autor_nombre = _texto_limpio(registro_json.get("uploader") or registro_json.get("channel") or autor_id)
+    duracion_sec = _numero_seguro(registro_json.get("duration"))
+    es_short = bool(np.isnan(duracion_sec) or duracion_sec <= 90.0)
+    guardados = _entero_seguro(
+        registro_json.get("save_count")
+        if registro_json.get("save_count") is not None
+        else registro_json.get("collect_count")
+    )
 
     marca_tiempo = registro_json.get("timestamp") or registro_json.get("upload_date")
     fila = _plantilla_registro()
@@ -221,18 +304,23 @@ def normalizar_video_tiktok(
             "plataforma": "tiktok",
             "lote": lote,
             "categoria": categoria,
+            "creador_id": _slug_creador(creador_id) or _slug_creador(autor_id) or _slug_creador(autor_nombre),
+            "pais_creador": str(pais_creador or "").strip().upper(),
             "autor_id": autor_id,
-            "autor_nombre": _texto_limpio(registro_json.get("uploader") or registro_json.get("channel") or autor_id),
+            "autor_nombre": autor_nombre,
             "seguidores": _entero_seguro(registro_json.get("channel_follower_count")),
             "categoria_id": "tiktok",
             "titulo": titulo,
             "descripcion": descripcion,
             "texto_principal": texto_principal,
             "fecha_utc": _fecha_iso_utc(marca_tiempo),
+            "duracion_sec": duracion_sec,
+            "es_short": es_short,
             "vistas": _entero_seguro(registro_json.get("view_count")),
             "likes": _entero_seguro(registro_json.get("like_count")),
             "comentarios": _entero_seguro(registro_json.get("comment_count")),
             "compartidos": _entero_seguro(registro_json.get("repost_count")),
+            "guardados": guardados,
             "tipo_medio": "video",
             "url_publicacion": str(
                 registro_json.get("webpage_url") or registro_json.get("url") or ""
@@ -247,11 +335,15 @@ def normalizar_post_instagram(
     registro_json: dict,
     lote: str,
     categoria: str,
+    creador_id: str = "",
+    pais_creador: str = "",
+    seguidores_respaldo: float | None = None,
 ) -> dict[str, object]:
     post_id = str(registro_json.get("id") or registro_json.get("shortCode") or "").strip()
     caption = _texto_limpio(registro_json.get("caption", ""))
     tipo_crudo = str(registro_json.get("type") or "").strip().lower()
-    if tipo_crudo in ("video", "reel", "clips"):
+    es_video_flag = bool(registro_json.get("isVideo"))
+    if tipo_crudo in ("video", "reel", "clips") or es_video_flag:
         tipo_medio = "video"
     elif tipo_crudo in ("sidecar", "carousel", "carrusel"):
         tipo_medio = "carrusel"
@@ -279,6 +371,9 @@ def normalizar_post_instagram(
             else registro_json.get("followersCount")
         )
     )
+    if np.isnan(seguidores) and seguidores_respaldo is not None and np.isfinite(seguidores_respaldo):
+        seguidores = float(int(seguidores_respaldo))
+
     vistas = _entero_seguro(
         registro_json.get("videoViewCount")
         if registro_json.get("videoViewCount") is not None
@@ -298,12 +393,19 @@ def normalizar_post_instagram(
         if registro_json.get("commentsCount") is not None
         else registro_json.get("comments")
     )
+    duracion_sec = _numero_seguro(registro_json.get("videoDuration"))
+    es_short = bool(tipo_medio == "video" and (np.isnan(duracion_sec) or duracion_sec <= 90.0))
+
     url_imagen = str(
         registro_json.get("displayUrl")
         or registro_json.get("imageUrl")
         or registro_json.get("thumbnailUrl")
         or ""
     ).strip()
+    short_code = str(registro_json.get("shortCode") or "").strip()
+    url_pub = str(registro_json.get("url") or "").strip()
+    if not url_pub and short_code:
+        url_pub = f"https://www.instagram.com/p/{short_code}/"
 
     fila = _plantilla_registro()
     fila.update(
@@ -312,6 +414,8 @@ def normalizar_post_instagram(
             "plataforma": "instagram",
             "lote": lote,
             "categoria": categoria,
+            "creador_id": _slug_creador(creador_id) or _slug_creador(autor_nombre) or _slug_creador(autor_id),
+            "pais_creador": str(pais_creador or "").strip().upper(),
             "autor_id": autor_id,
             "autor_nombre": autor_nombre,
             "seguidores": seguidores,
@@ -320,12 +424,15 @@ def normalizar_post_instagram(
             "descripcion": caption,
             "texto_principal": caption,
             "fecha_utc": _fecha_iso_utc(registro_json.get("timestamp") or registro_json.get("takenAt")),
+            "duracion_sec": duracion_sec,
+            "es_short": es_short,
             "vistas": vistas,
             "likes": likes,
             "comentarios": comentarios,
             "compartidos": float("nan"),
+            "guardados": float("nan"),
             "tipo_medio": tipo_medio,
-            "url_publicacion": str(registro_json.get("url") or "").strip(),
+            "url_publicacion": url_pub,
             "url_imagen": url_imagen,
         }
     )
@@ -365,10 +472,11 @@ def enriquecer_rasgos_visuales(
     if resultado is None:
         return registro_fila
 
-    rasgos_19, _, phash = resultado
+    rasgos_19, img_224, phash = resultado
     for col in COLUMNAS_VISUALES_19:
         registro_fila[col] = float(rasgos_19.get(col, float("nan")))
     registro_fila["phash"] = phash
+    registro_fila["miniatura_webp_bytes"] = _codificar_miniatura_compacta(img_224)
     return registro_fila
 
 
@@ -392,6 +500,7 @@ def _cargar_modelo_whisper():
 
     try:
         import torch
+
         usar_cuda = torch.cuda.is_available()
     except ImportError:
         usar_cuda = False
@@ -432,7 +541,7 @@ def _extraer_audio_5s_y_transcribir(
                 str(crudo),
                 url_publicacion,
             ]
-            subprocess.run(cmd_dl, check=False, capture_output=True, timeout=30)
+            subprocess.run(cmd_dl, check=False, capture_output=True, timeout=35)
             descargados = list(carpeta.glob("medio_crudo.*"))
             if not descargados:
                 return False, ""
@@ -507,6 +616,8 @@ def recolectar_youtube(
     for indice, cuenta in enumerate(cuentas):
         identificador = str(cuenta.get("identificador", "")).strip()
         categoria = str(cuenta.get("categoria", "general")).strip()
+        creador_id = str(cuenta.get("creador_id", "")).strip()
+        pais_creador = str(cuenta.get("pais", "")).strip().upper()
         try:
             info_canal = _resolver_canal_youtube(api_key, identificador)
             if not info_canal or not info_canal.get("uploads_playlist"):
@@ -535,7 +646,7 @@ def recolectar_youtube(
             resp_vid = requests.get(
                 f"{URL_API_YOUTUBE}/videos",
                 params={
-                    "part": "snippet,statistics",
+                    "part": "snippet,statistics,contentDetails",
                     "id": ",".join(ids_video),
                     "key": api_key,
                 },
@@ -543,7 +654,14 @@ def recolectar_youtube(
             )
             resp_vid.raise_for_status()
             for video_json in resp_vid.json().get("items", []):
-                fila = normalizar_video_youtube(video_json, info_canal, lote, categoria)
+                fila = normalizar_video_youtube(
+                    video_json,
+                    info_canal,
+                    lote,
+                    categoria,
+                    creador_id=creador_id,
+                    pais_creador=pais_creador,
+                )
                 filas.append(enriquecer_rasgos_visuales(fila, descargador=descargador))
         except requests.RequestException as err:
             registro.warning("Fallo consultando YouTube para %s: %s", identificador, err)
@@ -561,9 +679,13 @@ def recolectar_tiktok(
     descargador: DescargadorBytes | None = None,
 ) -> list[dict[str, object]]:
     filas: list[dict[str, object]] = []
+    # Un perfil de 30 videos requiere llamadas secuenciales internas en yt-dlp; 240s evita cortes prematuros.
+    timeout_perfil = max(180, int(max_por_creador * 8))
     for indice, cuenta in enumerate(cuentas):
         identificador = str(cuenta.get("identificador", "")).strip()
         categoria = str(cuenta.get("categoria", "general")).strip()
+        creador_id = str(cuenta.get("creador_id", "")).strip()
+        pais_creador = str(cuenta.get("pais", "")).strip().upper()
         url_perfil = str(cuenta.get("url") or f"https://www.tiktok.com/{identificador}").strip()
 
         cmd = [
@@ -574,12 +696,20 @@ def recolectar_tiktok(
             "--skip-download",
             "--no-warnings",
             "--ignore-errors",
+            "--sleep-requests",
+            "1.25",
             "--playlist-end",
             str(max_por_creador),
             url_perfil,
         ]
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60, check=False)
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=timeout_perfil,
+                check=False,
+            )
             for linea in proc.stdout.splitlines():
                 linea_limpia = linea.strip()
                 if not linea_limpia:
@@ -588,7 +718,13 @@ def recolectar_tiktok(
                     item_json = json.loads(linea_limpia)
                 except json.JSONDecodeError:
                     continue
-                fila = normalizar_video_tiktok(item_json, lote, categoria)
+                fila = normalizar_video_tiktok(
+                    item_json,
+                    lote,
+                    categoria,
+                    creador_id=creador_id,
+                    pais_creador=pais_creador,
+                )
                 filas.append(enriquecer_rasgos_visuales(fila, descargador=descargador))
         except (subprocess.TimeoutExpired, OSError) as err:
             registro.warning("Fallo extrayendo TikTok %s: %s", identificador, err)
@@ -598,46 +734,132 @@ def recolectar_tiktok(
     return filas
 
 
+def _listar_archivos_json_apify(rutas: list[Path]) -> list[Path]:
+    archivos: list[Path] = []
+    vistos: set[Path] = set()
+    for ruta in rutas:
+        if not ruta.exists():
+            continue
+        candidatos = [ruta] if ruta.is_file() else sorted(ruta.glob("*.json"))
+        for cand in candidatos:
+            resuelto = cand.resolve()
+            if resuelto not in vistos:
+                vistos.add(resuelto)
+                archivos.append(cand)
+    return archivos
+
+
+def _extraer_perfiles_y_posts_apify(archivos: list[Path]) -> tuple[dict[str, float], list[dict], list[dict]]:
+    # Apify en modo Posts omite followersCount por post; si el usuario incluye tambien Details, cruzamos seguidores por usuario.
+    seguidores_por_usuario: dict[str, float] = {}
+    posts_explicitos: list[dict] = []
+    posts_desde_perfiles: list[dict] = []
+
+    for archivo in archivos:
+        try:
+            contenido = json.loads(archivo.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as err:
+            registro.warning("No se pudo leer JSON Apify %s: %s", archivo, err)
+            continue
+
+        registros = contenido if isinstance(contenido, list) else contenido.get("items", [])
+        for reg in registros:
+            if not isinstance(reg, dict):
+                continue
+
+            es_perfil = (
+                isinstance(reg.get("latestPosts"), list)
+                or ("username" in reg and "followersCount" in reg and "caption" not in reg)
+            )
+            if es_perfil:
+                usuario_p = str(reg.get("username") or "").strip().lstrip("@").lower()
+                seg_p = _entero_seguro(reg.get("followersCount") or reg.get("followers"))
+                if usuario_p and np.isfinite(seg_p):
+                    seguidores_por_usuario[usuario_p] = seg_p
+                id_perfil = str(reg.get("id") or "")
+                nombre_completo = str(reg.get("fullName") or usuario_p)
+                for sub_post in reg.get("latestPosts") or []:
+                    if not isinstance(sub_post, dict):
+                        continue
+                    enriquecido = dict(sub_post)
+                    enriquecido.setdefault("ownerUsername", usuario_p)
+                    if id_perfil:
+                        enriquecido.setdefault("ownerId", id_perfil)
+                    if nombre_completo:
+                        enriquecido.setdefault("ownerFullName", nombre_completo)
+                    if np.isfinite(seg_p):
+                        enriquecido.setdefault("ownerFollowersCount", int(seg_p))
+                    posts_desde_perfiles.append(enriquecido)
+            else:
+                usuario_post = str(reg.get("ownerUsername") or "").strip().lstrip("@").lower()
+                seg_post = _entero_seguro(
+                    reg.get("ownerFollowersCount")
+                    if reg.get("ownerFollowersCount") is not None
+                    else reg.get("followersCount")
+                )
+                if usuario_post and np.isfinite(seg_post):
+                    seguidores_por_usuario.setdefault(usuario_post, seg_post)
+                posts_explicitos.append(reg)
+
+    return seguidores_por_usuario, posts_explicitos, posts_desde_perfiles
+
+
 def recolectar_instagram_apify(
     ruta_apify: Path | None,
     cuentas: list[dict],
     lote: str,
     max_por_creador: int,
     descargador: DescargadorBytes | None = None,
+    ruta_apify_perfiles: Path | None = None,
 ) -> list[dict[str, object]]:
-    if ruta_apify is None or not ruta_apify.exists():
+    rutas_entrada = [r for r in (ruta_apify_perfiles, ruta_apify) if r is not None]
+    archivos = _listar_archivos_json_apify(rutas_entrada)
+    if not archivos:
         registro.info("Sin exporte JSON de Apify Instagram; se omite ingesta de Instagram.")
         return []
 
-    mapa_categorias = {
-        str(c.get("identificador", "")).strip().lstrip("@").lower(): str(c.get("categoria", "general"))
-        for c in cuentas
-    }
-    archivos = [ruta_apify] if ruta_apify.is_file() else sorted(ruta_apify.glob("*.json"))
+    meta_cuentas: dict[str, dict[str, str]] = {}
+    for cuenta in cuentas:
+        clave = str(cuenta.get("identificador", "")).strip().lstrip("@").lower()
+        if clave:
+            meta_cuentas[clave] = {
+                "categoria": str(cuenta.get("categoria", "general")).strip(),
+                "creador_id": str(cuenta.get("creador_id", "")).strip(),
+                "pais": str(cuenta.get("pais", "")).strip().upper(),
+            }
+
+    seguidores_por_usuario, posts_explicitos, posts_desde_perfiles = _extraer_perfiles_y_posts_apify(archivos)
+    candidatos = posts_explicitos + posts_desde_perfiles
+
     conteo_por_autor: dict[str, int] = {}
+    ids_vistos: set[str] = set()
     filas: list[dict[str, object]] = []
 
-    for archivo in archivos:
-        try:
-            datos = json.loads(archivo.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as err:
-            registro.warning("No se pudo leer JSON Apify %s: %s", archivo, err)
+    for post_raw in candidatos:
+        usuario = str(post_raw.get("ownerUsername") or post_raw.get("author_id") or "").strip().lstrip("@").lower()
+        if meta_cuentas and usuario and usuario not in meta_cuentas:
+            continue
+        if conteo_por_autor.get(usuario, 0) >= max_por_creador:
             continue
 
-        registros = datos if isinstance(datos, list) else datos.get("items", [])
-        for item in registros:
-            if not isinstance(item, dict):
-                continue
-            usuario = str(item.get("ownerUsername") or item.get("author_id") or "").strip().lstrip("@").lower()
-            if mapa_categorias and usuario and usuario not in mapa_categorias:
-                continue
-            if conteo_por_autor.get(usuario, 0) >= max_por_creador:
-                continue
+        post_key = str(post_raw.get("id") or post_raw.get("shortCode") or "").strip()
+        if post_key and post_key in ids_vistos:
+            continue
+        if post_key:
+            ids_vistos.add(post_key)
 
-            categoria = mapa_categorias.get(usuario, "general")
-            fila = normalizar_post_instagram(item, lote, categoria)
-            filas.append(enriquecer_rasgos_visuales(fila, descargador=descargador))
-            conteo_por_autor[usuario] = conteo_por_autor.get(usuario, 0) + 1
+        info_c = meta_cuentas.get(usuario, {})
+        fila = normalizar_post_instagram(
+            post_raw,
+            lote=lote,
+            categoria=info_c.get("categoria", "general"),
+            creador_id=info_c.get("creador_id", ""),
+            pais_creador=info_c.get("pais", ""),
+            seguidores_respaldo=seguidores_por_usuario.get(usuario),
+        )
+        filas.append(enriquecer_rasgos_visuales(fila, descargador=descargador))
+        conteo_por_autor[usuario] = conteo_por_autor.get(usuario, 0) + 1
+
     return filas
 
 
@@ -646,6 +868,7 @@ def ejecutar_recoleccion_lote(
     modo: str = "piloto",
     ruta_semillas: Path = RUTA_SEMILLAS_DEFECTO,
     ruta_apify: Path | None = None,
+    ruta_apify_perfiles: Path | None = None,
     ruta_salida: Path | None = None,
     con_whisper: bool = False,
     extraer_audio_5s: bool = False,
@@ -655,7 +878,7 @@ def ejecutar_recoleccion_lote(
 ) -> Path:
     datos_lote, limites = cargar_lote_semillas(ruta_semillas, nombre_lote)
     cfg_modo = limites.get(modo, {})
-    max_creadores = int(cfg_modo.get("max_creadores_por_plataforma", 2 if modo == "piloto" else 6))
+    max_creadores = int(cfg_modo.get("max_creadores_por_plataforma", 2 if modo == "piloto" else 15))
     max_posts = int(cfg_modo.get("max_publicaciones_por_creador", 5 if modo == "piloto" else 30))
 
     pausa = (min(pausa_min, pausa_max), max(pausa_min, pausa_max))
@@ -671,12 +894,23 @@ def ejecutar_recoleccion_lote(
 
     if "instagram" in plataformas:
         cuentas_ig = datos_lote.get("instagram", [])[:max_creadores]
-        filas.extend(recolectar_instagram_apify(ruta_apify, cuentas_ig, nombre_lote, max_posts))
+        filas.extend(
+            recolectar_instagram_apify(
+                ruta_apify=ruta_apify,
+                cuentas=cuentas_ig,
+                lote=nombre_lote,
+                max_por_creador=max_posts,
+                ruta_apify_perfiles=ruta_apify_perfiles,
+            )
+        )
 
     if (extraer_audio_5s or con_whisper) and filas:
         modelo_whisper = _cargar_modelo_whisper() if con_whisper else None
         for fila in filas:
             if fila.get("tipo_medio") != "video":
+                continue
+            dur = _numero_seguro(fila.get("duracion_sec"))
+            if np.isfinite(dur) and dur > 180.0:
                 continue
             ok, texto = _extraer_audio_5s_y_transcribir(
                 str(fila.get("url_publicacion", "")),
@@ -705,7 +939,7 @@ def construir_parser() -> argparse.ArgumentParser:
         "--modo",
         choices=["piloto", "completo"],
         default="piloto",
-        help="piloto limita a 2 creadores y 5 posts; completo procesa todo el lote.",
+        help="piloto limita a 2 creadores y 5 posts; completo procesa las 15 cuentas por red.",
     )
     parser.add_argument(
         "--con-whisper",
@@ -718,7 +952,18 @@ def construir_parser() -> argparse.ArgumentParser:
         help="Extrae y valida audio temporal de los primeros 5s sin transcribir.",
     )
     parser.add_argument("--semillas", type=Path, default=RUTA_SEMILLAS_DEFECTO)
-    parser.add_argument("--json-apify", type=Path, default=None, help="Archivo o carpeta con JSON de Apify Instagram.")
+    parser.add_argument(
+        "--json-apify",
+        type=Path,
+        default=None,
+        help="Archivo JSON o carpeta con exportes Posts y Details de Apify Instagram.",
+    )
+    parser.add_argument(
+        "--json-apify-perfiles",
+        type=Path,
+        default=None,
+        help="JSON opcional de Apify en modo Details para cruzar followersCount exacto.",
+    )
     parser.add_argument("--salida", type=Path, default=None, help="Ruta de salida del archivo .parquet.")
     parser.add_argument("--pausa-min", type=float, default=3.0)
     parser.add_argument("--pausa-max", type=float, default=5.0)
@@ -738,6 +983,7 @@ def main() -> None:
         modo=args.modo,
         ruta_semillas=args.semillas,
         ruta_apify=args.json_apify,
+        ruta_apify_perfiles=args.json_apify_perfiles,
         ruta_salida=args.salida,
         con_whisper=args.con_whisper,
         extraer_audio_5s=args.extraer_audio_5s,
