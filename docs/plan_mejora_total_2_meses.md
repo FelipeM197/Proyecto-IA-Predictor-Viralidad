@@ -1,6 +1,6 @@
 # Plan Maestro Definitivo de Mejora Total (Horizonte 2 Meses)
 
-Este documento sustituye la hoja de ruta anterior y ordena el trabajo de las 8 semanas sobre la línea base verificada en `main` (commit `babd3fa`). Reemplaza las suposiciones de la primera versión por decisiones alineadas con las auditorías reales de texto, audio, imagen y aprendizaje por refuerzo.
+Este documento sustituye la hoja de ruta anterior y ordena el trabajo de las 8 semanas sobre la línea base verificada en `main` (commit `251343b`). Reemplaza las suposiciones iniciales por decisiones orientadas exclusivamente a subir métricas reales en redes sociales, descartando arquitecturas decorativas y priorizando datos limpios, representación multimodal fuerte y validación rigurosa.
 
 ---
 
@@ -13,7 +13,9 @@ Cuatro entregables iniciales completaron su ciclo sin deuda abierta:
 - **Infraestructura y notebooks (`T-01`, `T-02`, `T-04`):** entorno `.venv` en Python `3.11.9`, empaquetado editable, servidor remoto Ollama en Google Colab vía `cloudflared` con selector en `app.py` y cuaderno visual de `librosa`.
 - **Auditoría contrafactual (`T-03`):** script Round-Trip en `scripts/auditoria_contrafactual_roundtrip.py` y bucle *Generate-and-Score* operativo en `src/inferencia/asesor_ollama.py`.
 - **Calibración acústica (`T-07`):** `calibrador_audio_librosa.json` activo en `src/inferencia/puente_audio_librosa.py`. En la auditoría contrafactual, la tasa de mejora en audio pasó de `0.0%` a `86.7%` promedio (`60.0%` al recortar silencio inicial, `100.0%` al normalizar a `-7 dB` y `100.0%` al sustituir por pista viral).
-- **Video nativo `.mp4` (`T-09`):** `src/inferencia/puente_video_mp4.py` y `evaluar_video_completo` integrados en `app.py` con extracción vía `ffmpeg 7.1` y muestreo de fotogramas clave en OpenCV.
+- **Copywriter auditado y política anti-regresión (`T-08`):** cerrado con `qwen3.5:4b` (8 muestras/red) alcanzando `91.7%` de mejora global en texto (`100%` sin retrocesos; YouTube `100%`, TikTok `100%`, Instagram `75.0%`).
+- **Núcleo de voz y coherencia acústica (`T-22` base):** `src/inferencia/router_audio_voz.py` (separación Música vs Voz + `faster-whisper`) y `CLAP` endurecido en `src/inferencia/coherencia_multimodal.py`.
+- **Entorno RL conectado al juez real (`T-06` código) y pipeline continuo (`T-21` código):** eliminado `EvaluadorProbabilidadViral` sintético en `src/rl/entorno_viralidad_gym.py` (conectado a `MotorInferenciaMultimodal` con verificador `delta_real > 0`) y listo `src/preprocesamiento/constructor_targets_continuos.py`.
 
 Las auditorías recientes también expusieron cinco fallos estructurales que obligan a rediseñar el resto del proyecto:
 
@@ -52,14 +54,15 @@ Antes de entrenar modelos nuevos, el código base queda limpio, tipado y con pru
 - [ ] **Cierre de `T-10` (Chat streaming y RL hacia Ollama):** validar selector visual en UI y el panel de impacto `Score Actual -> Proyectado RL -> Verificado`.
 - [ ] **Calentamiento temprano de cuentas (`T-24`):** crear las cuentas de prueba (Fotografía/Paisajes y Micro-tutoriales Python/IA) y publicar 5 a 6 posts base en español por cuenta desde la Semana 1 para estabilizar alcance inicial y evitar sesgo de cuenta nueva.
 
-### Fase 2 (Semanas 2-4): Estrategia Híbrida 70/30 y Targets Continuos Honestos
+### Fase 2 (Semanas 2-4): Extracción Distribuida Blindada, Mezcla 70/30 y Targets Continuos Honestos
 
-La precisión real no sube reciclando etiquetas sintéticas ni recortando la mitad del dataset. Esta fase cambia el objetivo de entrenamiento hacia la distribución completa de publicaciones reales.
+La precisión real depende primero de cerrar un dataset multimodal sin etiquetas falsas ni sesgos de extracción. Todo el protocolo operativo de recolección del equipo está documentado en [plan_extraccion_datos.md](../plan_extraccion_datos.md).
 
-- [ ] **Mezcla híbrida de datos 70/30 (`T-21`):** combinar un `70%` de base global limpia (YouTube, TikTok, métricas orgánicas reales de Instagram y Spotify/audio) con un `30%` de dataset propio en español recolectado de forma distribuida por el equipo de 6 personas. Incorporar el cabezal estético `AVA/LAION` para evaluar calidad visual independiente de la red social.
-- [ ] **Targets continuos `0-100` sobre el 100% de los datos (`T-21`):** abandonar definitivamente el filtrado binario `Top 25% vs Bottom 25%`. Construir un target continuo `0-100` normalizado por percentiles dentro de cada estrato (`category_id`, rango de seguidores del creador y huso horario local de publicación).
+- [ ] **Extracción distribuida en español por 6 integrantes (`T-21`):** recolectar **~8,100 publicaciones reales** de **90 creadores canónicos hispanos** (270 cuentas verificadas en `config/semillas_creadores.json`: YouTube Data API v3 + Apify Instagram `Details/Posts` + Apify TikTok JSON dentro del crédito gratuito, con verificación automatizada previa por IA de `@` activos), preservando `miniatura_webp_bytes` (~7 KB/post contra caducidad de URLs CDN), `seguidores` reales en las 3 redes, `duracion_sec`, `es_short`, metadatos de audio original vs tendencia y banderas de anuncios/colaboraciones (`es_colaboracion_o_ad`) y madurez (`>= 24h`).
+- [ ] **Auditoría exploratoria y limpieza integral sobre los `.parquet` consolidados (`T-21`):** antes de entrenar modelos sobre el dataset propio, ejecutar un análisis estadístico completo para detectar y mitigar sesgos, imputar `NaN`, tratar outliers extremos, balancear estratos y aplicar aumento de datos validado sobre `5-fold GroupKFold`.
+- [ ] **Enriquecimiento GPU centralizado en RTX 4060 (`T-21`):** ejecutar `src/ingesta/enriquecer_multimedia_gpu.py` sobre el consolidado para extraer embeddings `SigLIP-base`, métricas temporales `.mp4`, transcripción de gancho hablado 5s con `faster-whisper` y curvas temporales de keyframes/audio (`equipo_secuencias_temporales.npz`).
+- [ ] **Mezcla híbrida 70/30, targets continuos `0-100` y auditoría de sesgos (`T-21`):** combinar `70%` global limpio + `30%` español propio excluyendo anuncios y posts `< 24h`, usando `5-fold GroupKFold` por `creador_id` canónico (cero fuga cruzada entre redes), re-muestreo ponderado por estrato (`WeightedRandomSampler` / `sample_weight`) y auditoría de equidad por tamaño de cuenta, idioma y formato.
 - [ ] **Retiro definitivo de `instagram_imagenes` sintético (`T-21`):** eliminar la etiqueta `image_grade` del pipeline de entrenamiento e inferencia.
-- [ ] **Partición agrupada con `GroupKFold` (`T-21`):** agrupar por identificador de creador/canal para que ninguna cuenta aparezca simultáneamente en entrenamiento y validación.
 
 ### Fase 3 (Semanas 3-5): Stack Único Multimodal, Router de Audio y Exportación ONNX
 
@@ -67,8 +70,8 @@ Todo el aprendizaje supervisado converge en una sola tubería modular que export
 
 - [ ] **Visión unificada (`T-11`):** extraer embeddings con `google/siglip-base-patch16-224` sobre la mezcla 70/30, acoplar el cabezal estético `AVA/LAION` junto a las 19 variables CV clásicas y reemplazar la heurística de `coherencia_multimodal.py` por similitud coseno real `imagen <-> texto` de `SigLIP-base`. Exportar a ONNX.
 - [ ] **NLP unificado en español y global (`T-12`):** calibrar `intfloat/multilingual-e5-base` (con ajuste ligero o cabeza residual) sobre los targets continuos `0-100` de YouTube, TikTok e Instagram en mezcla 70/30, validando con `GroupKFold` y exportando a ONNX para ejecución rápida en CPU.
-- [ ] **Router Música vs Voz, `faster-whisper` y `CLAP` (`T-22`):** clasificar cada pista de audio o video `.mp4` en música o voz hablada. Cuando exista voz, transcribir los primeros 3 segundos con `faster-whisper` para medir densidad de gancho verbal; activar `CLAP` para calcular coherencia real entre audio y título/descripción.
-- [ ] **Fusión calibrada y empaquetado único (`T-13`):** entrenar un Meta-Learner sobre las salidas del stack único (`SigLIP-base + multilingual-e5-base + AVA + faster-whisper + CLAP`) con calibración isotónica o Platt para que una nota de `75/100` mantenga su significado estadístico en toda la escala `0-100`. Empaquetar artefactos finales para `full` y `light`.
+- [ ] **Router Música vs Voz, `faster-whisper`, `CLAP` y dinámica temporal de video (`T-22`):** integrar sobre los datos reales `router_audio_voz.py`, transcripción de gancho verbal con `faster-whisper`, coherencia `CLAP` y modelado temporal de retención sobre las curvas de keyframes/ventanas de 3s (`LightGBM` vs `BiGRU` ligera exportable a ONNX, conservando únicamente la que mejore `5-fold GroupKFold`).
+- [ ] **Fusión calibrada, regularización y empaquetado único (`T-13`):** entrenar el Meta-Learner multimodal sobre predicciones Out-Of-Fold de los 5 pliegues (`SigLIP-base + multilingual-e5-base + AVA + faster-whisper + CLAP`) con pérdida híbrida de regresión y ranking por pares intra-creador, `CosineAnnealingLR`, calibración isotónica y empaquetado único para `full` y `light`.
 
 ### Fase 4 (Semanas 5-6): Rediseño del RL y Compuerta de Certificación Pre-Campo
 

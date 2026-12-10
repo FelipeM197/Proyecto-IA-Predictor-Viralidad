@@ -136,6 +136,12 @@ def validar_esquema_shard(df: pd.DataFrame, origen: str = "") -> pd.DataFrame:
         df_val["es_short"] = False
     if "miniatura_webp_bytes" not in df_val.columns:
         df_val["miniatura_webp_bytes"] = None
+    if "es_colaboracion_o_ad" not in df_val.columns:
+        df_val["es_colaboracion_o_ad"] = False
+    if "num_items_carrusel" not in df_val.columns:
+        df_val["num_items_carrusel"] = 1
+    if "fecha_extraccion_utc" not in df_val.columns:
+        df_val["fecha_extraccion_utc"] = ""
 
     for col in COLUMNAS_VISUALES_19:
         if col not in df_val.columns:
@@ -322,6 +328,16 @@ def generar_reporte_cobertura(
         if "es_short" in df.columns
         else 0
     )
+    conteo_ads_collab = (
+        int(df["es_colaboracion_o_ad"].astype("object").fillna(False).astype(bool).sum())
+        if "es_colaboracion_o_ad" in df.columns
+        else 0
+    )
+    conteo_inmaduras = (
+        int((~df["es_metrica_madura"].astype("object").fillna(True).astype(bool)).sum())
+        if "es_metrica_madura" in df.columns
+        else 0
+    )
 
     return {
         "total_publicaciones": total,
@@ -346,6 +362,8 @@ def generar_reporte_cobertura(
         "porcentaje_con_seguidores_por_plataforma": pct_seg_por_plat,
         "porcentaje_con_miniatura_bytes": pct_mini,
         "conteo_shorts_video": conteo_shorts,
+        "conteo_ads_o_colaboraciones": conteo_ads_collab,
+        "publicaciones_inmaduras_lt_24h": conteo_inmaduras,
     }
 
 
@@ -383,6 +401,13 @@ def consolidar_shards(
     df_total["hora_local"] = tiempos_locales["hora_local"]
     df_total["dia_semana_local"] = tiempos_locales["dia_semana_local"]
     df_total["idioma_detectado"] = df_total["texto_principal"].map(detectar_idioma)
+
+    ts_pub = pd.to_datetime(df_total["fecha_utc"], utc=True, errors="coerce")
+    ts_ext = pd.to_datetime(df_total["fecha_extraccion_utc"], utc=True, errors="coerce")
+    edad_horas = (ts_ext - ts_pub).dt.total_seconds() / 3600.0
+    df_total["edad_horas_al_extraer"] = edad_horas
+    # Marca publicaciones con menos de 24h de vida para evitar etiquetar como fracaso un post recien subido.
+    df_total["es_metrica_madura"] = edad_horas.isna() | (edad_horas >= 24.0)
 
     df_limpio, stats_duplicados = deduplicar_publicaciones(df_total)
     reporte = generar_reporte_cobertura(df_limpio, stats_duplicados, nombres_shards)

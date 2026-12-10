@@ -208,10 +208,11 @@ def _calcular_engagement_bruto(df: pd.DataFrame, columna_metrica: str | None) ->
     likes = _serie_numerica_opcional(df, ("likes",))
     comentarios = _serie_numerica_opcional(df, ("comentarios", "comments"))
     compartidos = _serie_numerica_opcional(df, ("compartidos", "shares"))
+    guardados = _serie_numerica_opcional(df, ("guardados", "saves", "collect_count"))
     vistas = _serie_numerica_opcional(df, ("vistas", "views"))
     seguidores = _serie_numerica_opcional(df, ("seguidores", "followers"))
 
-    if likes is None and comentarios is None and compartidos is None:
+    if likes is None and comentarios is None and compartidos is None and guardados is None:
         tasa_existente = _serie_numerica_opcional(df, ("engagement_rate", "tasa_interaccion"))
         if tasa_existente is not None:
             return tasa_existente.fillna(0.0).clip(lower=0.0)
@@ -224,6 +225,7 @@ def _calcular_engagement_bruto(df: pd.DataFrame, columna_metrica: str | None) ->
         (likes.fillna(0.0).clip(lower=0.0) if likes is not None else ceros)
         + (comentarios.fillna(0.0).clip(lower=0.0) if comentarios is not None else ceros)
         + (compartidos.fillna(0.0).clip(lower=0.0) if compartidos is not None else ceros)
+        + (guardados.fillna(0.0).clip(lower=0.0) if guardados is not None else ceros)
     )
 
     denominador = pd.Series(np.nan, index=df.index, dtype=float)
@@ -492,6 +494,17 @@ def construir_dataset_targets(
         raise FileNotFoundError(f"No existe el archivo de entrada: {ruta_entrada}")
 
     df_base = pd.read_parquet(ruta_entrada)
+    excluidos_calidad = 0
+    if not df_base.empty:
+        mascara_valida = pd.Series(True, index=df_base.index)
+        if "es_metrica_madura" in df_base.columns:
+            mascara_valida &= df_base["es_metrica_madura"].astype("object").fillna(True).astype(bool)
+        if "es_colaboracion_o_ad" in df_base.columns:
+            mascara_valida &= ~df_base["es_colaboracion_o_ad"].astype("object").fillna(False).astype(bool)
+        excluidos_calidad = int((~mascara_valida).sum())
+        if excluidos_calidad > 0:
+            df_base = df_base.loc[mascara_valida].reset_index(drop=True)
+
     if ruta_secundaria is not None:
         if not Path(ruta_secundaria).is_file():
             raise FileNotFoundError(f"No existe el archivo secundario: {ruta_secundaria}")
@@ -528,6 +541,7 @@ def construir_dataset_targets(
         "target_media": round(float(df_final["target_continuo"].mean()), 4) if not df_final.empty else None,
         "conteo_niveles_respaldo": conteo_niveles,
         "conteo_pliegues": conteo_pliegues,
+        "excluidos_inmaduros_o_ads": excluidos_calidad,
         "cero_fuga_intracreador": True,
     }
     if "fuente_mezcla" in df_final.columns:

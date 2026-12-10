@@ -17,6 +17,10 @@ from PIL import Image
 from config import settings
 from config.logging_config import configurar_registro
 from src.inferencia.puente_video_mp4 import analizar_video_mp4
+from src.preprocesamiento.preparador_imagenes_extremos_gpu import (
+    COLUMNAS_VISUALES_19,
+    extraer_19_features_y_phash,
+)
 
 registro = configurar_registro("ingesta.enriquecer_gpu")
 
@@ -92,6 +96,72 @@ def _recortar_wav_primeros_segundos(bytes_wav: bytes, destino_wav: Path, max_sec
         return destino_wav.is_file() and destino_wav.stat().st_size > 512
     except (wave.Error, OSError, EOFError):
         return False
+
+
+def _extraer_curva_visual_keyframes(keyframes_bytes: list[bytes], max_pasos: int = 8) -> tuple[np.ndarray, np.ndarray]:
+    # Construye secuencia cronologica (T=8, 19) para modelar caida o sostenimiento visual tras el gancho inicial.
+    secuencia = np.zeros((max_pasos, len(COLUMNAS_VISUALES_19)), dtype=np.float16)
+    mascara = np.zeros(max_pasos, dtype=np.uint8)
+    paso = 0
+    for kf_raw in keyframes_bytes[:max_pasos]:
+        res = extraer_19_features_y_phash(kf_raw)
+        if res is None:
+            continue
+        rasgos_19, _, _ = res
+        secuencia[paso] = np.array([float(rasgos_19[c]) for c in COLUMNAS_VISUALES_19], dtype=np.float16)
+        mascara[paso] = 1
+        paso += 1
+    return secuencia, mascara
+
+
+def _extraer_curva_acustica_ventanas(
+    bytes_wav: bytes,
+    ventana_sec: float = 3.0,
+    max_ventanas: int = 10,
+) -> tuple[np.ndarray, np.ndarray]:
+    # Resume hasta 30s en 10 ventanas de 3s: [rms, pico, tasa_cruces_cero, ratio_actividad].
+    secuencia = np.zeros((max_ventanas, 4), dtype=np.float16)
+    mascara = np.zeros(max_ventanas, dtype=np.uint8)
+    try:
+        with wave.open(io.BytesIO(bytes_wav), "rb") as lector:
+            sr = lector.getframerate()
+            n_canales = lector.getnchannels()
+            ancho = lector.getsampwidth()
+            crudo = lector.readframes(min(lector.getnframes(), int(sr * ventana_sec * max_ventanas)))
+    except (wave.Error, EOFError, OSError):
+        return secuencia, mascara
+
+    if not crudo or ancho != 2 or sr <= 0:
+        return secuencia, mascara
+
+    onda = np.frombuffer(crudo, dtype=np.int16).astype(np.float32) / 32768.0
+    if n_canales > 1:
+        onda = onda.reshape(-1, n_canales).mean(axis=1)
+
+    tam_ventana = int(sr * ventana_sec)
+    if tam_ventana <= 0:
+        return secuencia, mascara
+
+    for idx_v in range(max_ventanas):
+        inicio = idx_v * tam_ventana
+        bloque = onda[inicio : inicio + tam_ventana]
+        if bloque.size < int(sr * 0.4):
+            break
+        rms = float(np.sqrt(np.mean(bloque**2)))
+        pico = float(np.max(np.abs(bloque)))
+        zcr = float(np.mean(np.abs(np.diff(np.signbit(bloque))))) if bloque.size > 1 else 0.0
+        sub_paso = max(int(sr * 0.05), 1)
+        n_sub = bloque.size // sub_paso
+        activos = sum(
+            1
+            for s in range(n_sub)
+            if float(np.sqrt(np.mean(bloque[s * sub_paso : (s + 1) * sub_paso] ** 2))) >= 0.018
+        )
+        ratio_act = float(activos / max(n_sub, 1))
+        secuencia[idx_v] = np.array([rms, pico, zcr, ratio_act], dtype=np.float16)
+        mascara[idx_v] = 1
+
+    return secuencia, mascara
 
 
 def _crear_transcriptor_whisper(tamano_modelo: str = "small") -> TranscriptorAudio:
@@ -185,6 +255,7 @@ def calcular_coherencia_y_embeddings_siglip(
 def enriquecer_videos_cortos(
     df: pd.DataFrame,
     ruta_salida: Path | None = None,
+    ruta_npz_secuencias: Path | None = None,
     max_duracion_sec: float = 90.0,
     limite_videos: int | None = None,
     cada_n_checkpoint: int = 40,
@@ -206,6 +277,11 @@ def enriquecer_videos_cortos(
 
     bajar_clip = descargador_clip if descargador_clip is not None else _descargar_clip_corto_ytdlp
     procesados = 0
+    ids_secuencia: list[str] = []
+    lista_seq_vis: list[np.ndarray] = []
+    lista_mask_vis: list[np.ndarray] = []
+    lista_seq_aud: list[np.ndarray] = []
+    lista_mask_aud: list[np.ndarray] = []
 
     for idx in trabajo.index:
         if limite_videos is not None and procesados >= limite_videos:
@@ -252,6 +328,20 @@ def enriquecer_videos_cortos(
                 trabajo.at[idx, "duracion_sec"] = float(info_vid["duracion_sec"])
 
             bytes_audio = info_vid.get("bytes_audio")
+            keyframes_raw = list(info_vid.get("keyframes_bytes") or [])
+            if ruta_npz_secuencias is not None:
+                seq_v, mask_v = _extraer_curva_visual_keyframes(keyframes_raw)
+                if isinstance(bytes_audio, (bytes, bytearray)) and len(bytes_audio) > 512:
+                    seq_a, mask_a = _extraer_curva_acustica_ventanas(bytes(bytes_audio))
+                else:
+                    seq_a = np.zeros((10, 4), dtype=np.float16)
+                    mask_a = np.zeros(10, dtype=np.uint8)
+                ids_secuencia.append(str(trabajo.at[idx, "id_publicacion"]))
+                lista_seq_vis.append(seq_v)
+                lista_mask_vis.append(mask_v)
+                lista_seq_aud.append(seq_a)
+                lista_mask_aud.append(mask_a)
+
             if transcriptor is not None and isinstance(bytes_audio, (bytes, bytearray)) and len(bytes_audio) > 512:
                 wav_5s = carpeta / "gancho_5s.wav"
                 if _recortar_wav_primeros_segundos(bytes(bytes_audio), wav_5s, max_sec=5.0):
@@ -270,6 +360,16 @@ def enriquecer_videos_cortos(
     if ruta_salida is not None:
         ruta_salida.parent.mkdir(parents=True, exist_ok=True)
         trabajo.to_parquet(ruta_salida, index=False, compression="snappy")
+    if ruta_npz_secuencias is not None and ids_secuencia:
+        ruta_npz_secuencias.parent.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(
+            ruta_npz_secuencias,
+            id_publicacion=np.array(ids_secuencia, dtype="U64"),
+            seq_visual_19=np.stack(lista_seq_vis, axis=0),
+            mask_visual=np.stack(lista_mask_vis, axis=0),
+            seq_audio_4=np.stack(lista_seq_aud, axis=0),
+            mask_audio=np.stack(lista_mask_aud, axis=0),
+        )
     return trabajo
 
 
@@ -292,8 +392,14 @@ def construir_parser() -> argparse.ArgumentParser:
         type=Path,
         default=settings.DATOS_PROCESADOS_DIR / "equipo_siglip_img.npy",
     )
+    parser.add_argument(
+        "--npz-secuencias",
+        type=Path,
+        default=settings.DATOS_PROCESADOS_DIR / "equipo_secuencias_temporales.npz",
+    )
     parser.add_argument("--con-siglip", action="store_true", help="Extrae embeddings SigLIP desde miniatura_webp_bytes.")
     parser.add_argument("--con-video", action="store_true", help="Descarga clips cortos temporales y mide cortes/3s.")
+    parser.add_argument("--guardar-secuencias", action="store_true", help="Guarda curvas temporales de keyframes y audio en .npz.")
     parser.add_argument("--con-whisper", action="store_true", help="Transcribe los primeros 5s de voz con faster-whisper.")
     parser.add_argument("--modelo-whisper", default="small", choices=["tiny", "base", "small", "medium"])
     parser.add_argument("--max-duracion-sec", type=float, default=90.0)
@@ -313,9 +419,11 @@ def main() -> None:
 
     if args.con_video or args.con_whisper:
         fn_whisper = _crear_transcriptor_whisper(args.modelo_whisper) if args.con_whisper else None
+        ruta_npz = args.npz_secuencias if args.guardar_secuencias else None
         df = enriquecer_videos_cortos(
             df,
             ruta_salida=args.salida,
+            ruta_npz_secuencias=ruta_npz,
             max_duracion_sec=args.max_duracion_sec,
             limite_videos=args.limite_videos,
             transcriptor=fn_whisper,

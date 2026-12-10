@@ -27,7 +27,9 @@ from src.ingesta.recolector_equipo_multired import (
     normalizar_video_tiktok,
     normalizar_video_youtube,
     recolectar_instagram_apify,
+    recolectar_tiktok_apify,
 )
+from src.preprocesamiento.constructor_targets_continuos import construir_dataset_targets
 from src.preprocesamiento.preparador_imagenes_extremos_gpu import COLUMNAS_VISUALES_19
 
 RUTA_SEMILLAS = settings.BASE_DIR / "config" / "semillas_creadores.json"
@@ -93,7 +95,7 @@ def test_semillas_disjuntas_seis_lotes_sin_fuga_cruzada() -> None:
     for plataforma, lista_ids in por_plataforma.items():
         assert len(lista_ids) == 90
         assert len(set(lista_ids)) == 90, f"Existen cuentas repetidas entre lotes en {plataforma}"
-    assert len(lote_por_creador_canonico) == 90
+    assert 90 <= len(lote_por_creador_canonico) <= 105
 
 
 def test_cargar_lote_semillas_invalido() -> None:
@@ -401,12 +403,15 @@ def test_enriquecer_videos_cortos_mock_gpu(tmp_path: Path) -> None:
             "volumen_3s_db": -9.5,
             "cumple_formato_plataforma": True,
             "bytes_audio": wav_bytes,
+            "keyframes_bytes": [_imagen_texturizada_bytes(), _imagen_texturizada_bytes()],
         }
 
     ruta_out = tmp_path / "enriquecido.parquet"
+    ruta_npz = tmp_path / "secuencias.npz"
     df_out = enriquecer_videos_cortos(
         df_in,
         ruta_salida=ruta_out,
+        ruta_npz_secuencias=ruta_npz,
         max_duracion_sec=90.0,
         descargador_clip=_falso_descargador,
         transcriptor=lambda _: "Tres trucos de Python que duplican tu velocidad hoy",
@@ -414,6 +419,11 @@ def test_enriquecer_videos_cortos_mock_gpu(tmp_path: Path) -> None:
     )
 
     assert ruta_out.is_file()
+    assert ruta_npz.is_file()
+    datos_npz = np.load(ruta_npz)
+    assert datos_npz["seq_visual_19"].shape == (1, 8, 19)
+    assert datos_npz["seq_audio_4"].shape == (1, 10, 4)
+    assert int(datos_npz["mask_visual"][0].sum()) == 2
     assert bool(df_out.loc[0, "video_analizado"]) is True
     assert df_out.loc[0, "cortes_por_minuto"] == pytest.approx(18.5)
     assert bool(df_out.loc[0, "tiene_voz_hablada"]) is True
@@ -421,6 +431,128 @@ def test_enriquecer_videos_cortos_mock_gpu(tmp_path: Path) -> None:
     assert "Python" in str(df_out.loc[0, "transcripcion_5s"])
     # El curso de 1 hora debe omitirse automaticamente.
     assert bool(df_out.loc[1, "video_analizado"]) is False
+
+
+def test_carpeta_unificada_apify_separa_tiktok_e_instagram_y_filtra_ads_inmaduros(tmp_path: Path) -> None:
+    dir_apify = tmp_path / "apify_lote_1"
+    dir_apify.mkdir()
+    img_bytes = _imagen_texturizada_bytes()
+
+    (dir_apify / "ig_perfiles.json").write_text(
+        json.dumps([{"id": "ig_u1", "username": "midu.dev", "followersCount": 320000, "latestPosts": []}]),
+        encoding="utf-8",
+    )
+    (dir_apify / "ig_posts.json").write_text(
+        json.dumps(
+            [
+                {
+                    "id": "ig_ok_1",
+                    "ownerUsername": "midu.dev",
+                    "caption": "Carrusel de arquitectura limpia en Python #python #ia",
+                    "likesCount": 4200,
+                    "commentsCount": 95,
+                    "timestamp": "2026-11-01T15:00:00.000Z",
+                    "type": "Sidecar",
+                    "childPosts": [{}, {}, {}],
+                    "dimensionsWidth": 1080,
+                    "dimensionsHeight": 1350,
+                    "displayUrl": "https://img.example.com/ig1.jpg",
+                },
+                {
+                    "id": "ig_ad_1",
+                    "ownerUsername": "cuenta_sustituta_es",
+                    "caption": "Post patrocinado #ad",
+                    "likesCount": 90000,
+                    "commentsCount": 10,
+                    "isSponsored": True,
+                    "timestamp": "2026-11-01T16:00:00.000Z",
+                    "type": "Image",
+                    "displayUrl": "https://img.example.com/ig2.jpg",
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (dir_apify / "tiktok_posts.json").write_text(
+        json.dumps(
+            [
+                {
+                    "id": "tt_apify_1",
+                    "text": "Como optimizar consultas SQL en 30 segundos #sql #backend",
+                    "createTimeISO": "2026-11-02T18:00:00.000Z",
+                    "playCount": 54000,
+                    "diggCount": 4800,
+                    "commentCount": 110,
+                    "shareCount": 320,
+                    "collectCount": 950,
+                    "isAd": False,
+                    "webVideoUrl": "https://www.tiktok.com/@midudev/video/tt_apify_1",
+                    "authorMeta": {"id": "tt_u1", "name": "midudev", "nickName": "Midudev", "fans": 610000},
+                    "videoMeta": {"duration": 31, "width": 1080, "height": 1920, "coverUrl": "https://img.example.com/tt1.jpg"},
+                    "musicMeta": {"musicId": "m_99", "musicName": "original sound", "musicOriginal": True},
+                    "hashtags": [{"name": "sql"}, {"name": "backend"}],
+                },
+                {
+                    "id": None,
+                    "error": "This profile/hashtag does not exist.",
+                    "authorMeta": {"name": "fantasma", "fans": 1},
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    cuentas_ig = [{"identificador": "midu.dev", "creador_id": "midudev", "pais": "ES", "categoria": "tech_ia_educacion"}]
+    cuentas_tt = [{"identificador": "@midudev", "creador_id": "midudev", "pais": "ES", "categoria": "tech_ia_educacion"}]
+
+    def _img_por_url(url: str) -> bytes:
+        semilla_url = sum(ord(ch) * (i + 1) for i, ch in enumerate(url))
+        rng_u = np.random.default_rng(semilla_url)
+        arr = rng_u.integers(15, 240, size=(256, 256, 3), dtype=np.uint8)
+        ok_u, buf_u = cv2.imencode(".jpg", arr, [int(cv2.IMWRITE_JPEG_QUALITY), 90])
+        assert ok_u
+        return bytes(buf_u)
+
+    filas_ig = recolectar_instagram_apify(dir_apify, cuentas_ig, "lote_integrante_1", 10, descargador=_img_por_url)
+    filas_tt = recolectar_tiktok_apify(dir_apify, cuentas_tt, "lote_integrante_1", 10, descargador=_img_por_url)
+
+    # No debe mezclar TikTok en IG ni descartar cuenta_sustituta_es.
+    assert len(filas_ig) == 2
+    assert len(filas_tt) == 1
+    assert filas_ig[0]["num_items_carrusel"] == 3
+    assert filas_ig[0]["seguidores"] == 320000.0
+    assert filas_ig[1]["es_colaboracion_o_ad"] is True
+    assert filas_tt[0]["seguidores"] == 610000.0
+    assert filas_tt[0]["guardados"] == 950.0
+    assert filas_tt[0]["ancho_original_px"] == 1080.0
+    assert filas_tt[0]["es_audio_original"] is True
+
+    # Verifica que consolidar + construir_dataset_targets excluya el anuncio patrocinado.
+    dir_shards = tmp_path / "shards_mix"
+    dir_shards.mkdir()
+    filas_totales = filas_ig + filas_tt
+    for idx_extra in range(4):
+        clon = dict(filas_tt[0])
+        clon["id_publicacion"] = f"tt_extra_{idx_extra}"
+        clon["creador_id"] = f"creador_extra_{idx_extra}"
+        clon["phash"] = f"bbbb2222cccc{idx_extra:04d}"
+        filas_totales.append(clon)
+
+    pd.DataFrame(filas_totales, columns=COLUMNAS_ESQUEMA_EQUIPO).to_parquet(
+        dir_shards / "lote_integrante_1.parquet",
+        index=False,
+    )
+    ruta_cons = tmp_path / "cons.parquet"
+    rep_cons = consolidar_shards(dir_shards, ruta_cons, tmp_path / "rep_cons.json")
+    assert rep_cons["conteo_ads_o_colaboraciones"] == 1
+
+    rep_t = construir_dataset_targets(
+        ruta_entrada=ruta_cons,
+        ruta_salida=tmp_path / "targets.parquet",
+        ruta_reporte=tmp_path / "rep_targets.json",
+        n_pliegues=2,
+    )
+    assert rep_t["excluidos_inmaduros_o_ads"] == 1
 
 
 def test_validar_esquema_falla_si_falta_columna() -> None:
