@@ -26,18 +26,14 @@ Por políticas de `.gitignore`, GitHub **no almacena** los archivos binarios pes
    ```powershell
    python -m venv .venv
    ```
-3. **Instalación de dependencias (`requirements.txt`):**
-   - **Si la PC TIENE GPU NVIDIA (CUDA 12.x):**
+3. **Instalación de dependencias:**
+   - **En cualquier laptop sin GPU NVIDIA (por defecto, `requirements.txt` usa PyTorch CPU ligero):**
      ```powershell
      .\.venv\Scripts\pip.exe install -q -r requirements.txt
      ```
-   - **Si la PC NO tiene GPU NVIDIA (solo CPU):**
-     NO edites `requirements.txt` en Git; instala primero `torch` y `torchvision` en versión CPU y luego el resto de paquetes ignorando los `+cu126`:
+   - **Si la PC TIENE GPU NVIDIA (CUDA 12.6, ej. estación RTX 4060):**
      ```powershell
-     .\.venv\Scripts\pip.exe install -q torch torchvision --index-url https://download.pytorch.org/whl/cpu
-     .\.venv\Scripts\python.exe -c "from pathlib import Path; lines=[l for l in Path('requirements.txt').read_text(encoding='utf-8').splitlines() if not l.startswith(('--extra-index-url','torch==','torchvision=='))]; Path('.tmp_req_cpu.txt').write_text('\n'.join(lines), encoding='utf-8')"
-     .\.venv\Scripts\pip.exe install -q -r .tmp_req_cpu.txt
-     Remove-Item .tmp_req_cpu.txt -ErrorAction SilentlyContinue
+     .\.venv\Scripts\pip.exe install -q -r requirements-gpu.txt
      ```
 
 ---

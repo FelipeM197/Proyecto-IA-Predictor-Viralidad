@@ -1,4 +1,4 @@
---extra-index-url https://download.pytorch.org/whl/cu126
+--extra-index-url https://download.pytorch.org/whl/cpu
 altair==6.3.0
 annotated-doc==0.0.7
 annotated-types==0.8.0
@@ -112,8 +112,8 @@ streamlit==1.66.1
 sympy==1.14.0
 threadpoolctl==3.7.0
 tokenizers==0.23.3
-torch==2.14.1+cu126
-torchvision==0.29.1+cu126
+torch==2.14.1+cpu
+torchvision==0.29.1+cpu
 tornado==6.6.1
 tqdm==4.70.1
 traitlets==5.16.1
