@@ -145,9 +145,10 @@ Voy a ejecutar mi lote de recoleccion de datos como integrante X (lote_integrant
 
 Realiza exactamente estos pasos sin modificar ningun archivo de codigo ni hacer commits en Git:
 1. Comprueba con git status y git branch que estoy en main actualizado y que existe .venv.
-2. Lee config/semillas_creadores.json en lote_integrante_X, verifica de forma automatizada en vivo si las cuentas y @ de YouTube, TikTok e Instagram siguen activos (sustituyendo cuentas inactivas o de <50 seguidores antes de gastar saldo) e imprimeme dos bloques limpios listos para copiar y pegar en Apify:
-   a) Las 15 URLs de Instagram (una por linea).
-   b) Las 15 URLs o usuarios de TikTok (uno por linea).
+2. Lee config/semillas_creadores.json en lote_integrante_X y comprueba de forma automatizada ANTES de gastar saldo en Apify:
+   a) Que los 15 handles de YouTube responden HTTP 200 y tienen videos publicos.
+   b) Mediante busqueda web (`search_web` o verificacion publica), que los 15 `@` de Instagram y los 15 `@` de TikTok siguen activos y pertenecen al creador oficial (corrigiendo `@` desactualizados o cuentas inactivas antes de armar los bloques).
+   Luego imprimeme los bloques JSON listos para pegar en la pestana `JSON` de Apify (`ig_details`, `ig_posts` y `tiktok_posts` sin `"hashtags": ["fyp"]` ni descarga `.mp4`).
 3. Crea si no existe la carpeta datos/crudos/apify_lote_X y preguntame si ya exporte $env:YOUTUBE_API_KEY en la terminal y si ya guarde ig_perfiles.json, ig_posts.json y tiktok_posts.json dentro de datos/crudos/apify_lote_X/. Nunca guardes mi clave API en archivos.
 4. Cuando te confirme, ejecuta primero el piloto:
    .\.venv\Scripts\python.exe -m src.ingesta.recolector_equipo_multired --lote lote_integrante_X --modo piloto --json-apify datos\crudos\apify_lote_X
